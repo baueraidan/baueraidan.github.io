@@ -1,0 +1,5 @@
+import{i as e,l as t,n,s as r}from"./util.BwMyc8ZA.js";var i=i=>{let a=(e,t,n)=>`<div class="ff-card" style="left:${e}px" data-card="${n}"><span>${t}</span>${n}</div>`,o=(e,t)=>`<p class="ff-label" style="left:${e}px">${t}</p>`,s=e=>`background-image:url(/screens/face-${e}.jpg)`;e(i,`<i class="ff-thumb" style="left:34px;${s(`a`)}"></i><i class="ff-thumb" style="left:252px;${s(`b`)}"></i>
+     <svg class="ff-plus" viewBox="0 0 20 20"><path d="M10 0v20M0 10h20" stroke="#111" stroke-width="2.2"/></svg>
+     <i class="ff-face" style="${s(`female`)}"></i><i class="ff-face" data-top style="${s(`male`)}"></i>
+     ${o(34,`Gender`)}${o(304,`Age`)}
+     ${a(22,`👩`,`Female`)}${a(147,`👨`,`Male`)}${a(294,`👶`,`Younger`)}${a(418,`🧓`,``)}`);let c=i.querySelector(`[data-top]`),l=e=>{c.style.opacity=e?`1`:`0`,i.querySelectorAll(`[data-card]`).forEach(t=>t.classList.toggle(`on`,t.dataset.card===(e?`Male`:`Female`)))};l(!0),n||(async()=>{for(let e=!1;;e=!e)await t(2600),await r(i),l(e)})()};export{i as screen};

@@ -1,0 +1,28 @@
+import{i as e,n as t,t as n}from"./util.BwMyc8ZA.js";var r=(e,t,n,r,i)=>{let a=Math.min(i*1.3,(n-e)/2),[o,s]=[a*.38,i*.42];return`M${e+a} ${t}H${n-a}C${n-o} ${t} ${n} ${t+s} ${n} ${t+i}V${r-i}C${n} ${r-s} ${n-o} ${r} ${n-a} ${r}H${e+a}C${e+o} ${r} ${e} ${r-s} ${e} ${r-i}V${t+i}C${e} ${t+s} ${e+o} ${t} ${e+a} ${t}z`},i=e=>{let t=Math.hypot(...e);return[e[0]/t,e[1]/t,e[2]/t]};function a(e,t,n,r,a){let o=[e,t,Math.sqrt(Math.max(.05,1-e*e-t*t))],s=i([1-o[0]*e,-o[1]*e,-o[2]*e]),c=[o[1]*s[2]-o[2]*s[1],o[2]*s[0]-o[0]*s[2],o[0]*s[1]-o[1]*s[0]],l=c[1]>0?1:-1,[u,d]=[Math.cos(n),Math.sin(n)],f=s.map((e,t)=>e*u+c[t]*l*d),p=s.map((e,t)=>-e*d+c[t]*l*u),m=Math.min(r,a);return[-.31,.31].map(e=>`M${Array.from({length:28},(t,n)=>{let s=n/28*Math.PI*2,c=e+Math.cos(s)*m+Math.sign(Math.cos(s))*(r-m),l=Math.sin(s)*m+Math.sign(Math.sin(s))*(a-m),u=i(o.map((e,t)=>e+f[t]*Math.tan(c)+p[t]*l));return`${u[0].toFixed(3)} ${u[1].toFixed(3)}`}).join(`L`)}z`).join(``)}var o=[17.3,23.3,19.3,18,16.7,9.3,12,10,2,10.7,12,6.7,6,12,14,14.7,10.7,10,16.7,13.3],s=[[[.26,-.46,-.5],[-.2,-.3,.12],[.05,.1,0],[.42,-.12,-.12]],[[.25,-.48,-.38],[0,-.05,0],[-.3,-.2,.2],[.3,.12,-.1]],[[-.28,.23,.58],[.28,-.32,-.4],[-.3,-.3,.3]]],c=[[`bot`,326,`Hey Aidan! What are you shopping`,`for today?`],[`me`,212,`A carry-on under $200`],[`bot`,236,`Got it. Lighter or roomier?`],[`me`,86,`Lighter`],[`bot`,326,`The lightest is 5 pounds and $165.`,`Should I order it in navy?`],[`me`,114,`Yes please`]],l=i=>{let l=(e,t,n,r,i,a=``)=>`<text x="${e}" y="${t}" font-size="${n}" textLength="${r}" lengthAdjust="spacingAndGlyphs" class="${a}">${i}</text>`,u=(e,t)=>`<path d="${e}" fill="${t}" stroke="url(#gv-rim)" stroke-width=".8"/>`,d=(e,t,n)=>`<g transform="translate(${e} ${t}) scale(${n})"><circle r="1" fill="#fff"/><path data-eyes fill="#141414"/></g>`,f=Array.from({length:73},(e,t)=>{let n=t/72*Math.PI*2,r=7.15+.95*Math.tanh(1.9*Math.cos(6*n));return`${(238.1+Math.sin(n)*r).toFixed(2)} ${(202-Math.cos(n)*r).toFixed(2)}`}).join(`L`),p=384.3,m=c.map(([e,t,...n])=>{let[i,a]=[e===`me`?386-t:16,16+24*n.length],o=`<path d="${r(i,p,i+t,p+a,n.length>1?22:20)}" fill="${e===`me`?`#5c5c5c`:`#202020`}"/>`,s=n.map((e,t)=>`<text x="${i+14.7}" y="${(p+26.1+t*24).toFixed(1)}" font-size="17.2">${e}</text>`).join(``);return p+=a+12,o+s}).join(``);e(i,`<svg class="fill gv" viewBox="0 0 402 874" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <defs>
+      <linearGradient id="gv-rim" x2="1" y2="1"><stop stop-color="#565656"/><stop offset=".5" stop-color="#303030"/><stop offset="1" stop-color="#505050"/></linearGradient>
+      <linearGradient id="gv-think" gradientUnits="userSpaceOnUse" x1="-60" x2="60" y1="0" y2="0"><stop stop-color="#a0a0a0"/><stop offset=".5" stop-color="#f4f4f4"/><stop offset="1" stop-color="#a0a0a0"/></linearGradient>
+    </defs>
+    <rect width="402" height="874" fill="#141414"/>
+    <g transform="translate(0 -28)">
+      <circle cx="38" cy="84" r="21.6" fill="#212121" stroke="url(#gv-rim)" stroke-width=".8"/><path d="M30 80.3h15.7M30 88h15.7" stroke="#fff" stroke-width="2"/>
+      ${u(r(131.5,110.4,270.5,147.6,18.6),`#181818`)}
+      ${d(201,89,25.7)}
+      ${l(145.5,135.3,17.2,111,`Shopping Bot`,`b`)}
+
+      ${u(r(18.4,164.4,383.6,239.6,37.6),`#212121`)}
+      ${d(55.8,201.8,16.5)}
+      <g fill="#fff">${o.map((e,t)=>`<rect data-bar x="${(82.3+t*6).toFixed(1)}" y="${202-e/2}" width="3" height="${e}" rx="1.5"/>`).join(``)}</g>
+      <g stroke="#fff" stroke-width="1.45"><path d="M${f}z"/><circle cx="238.1" cy="202" r="2.75"/><rect x="290.1" y="194.3" width="3.9" height="9.7" rx="1.95"/><path d="M286.5 200.4v1.2a5.55 5.55 0 0 0 11.1 0v-1.2M292.05 207.3v2.7"/></g>
+      <circle cx="346" cy="202" r="22" fill="#e5484d"/><path d="M337.3 203.2C337.3 198.7 341.5 196.9 346 196.9S354.8 198.7 354.8 203.2V205.5Q354.8 207.2 353.1 206.9L349.6 206.1Q348.4 205.8 348.4 204.6V202Q346 201.4 343.7 202V204.6Q343.7 205.8 342.5 206.1L339 206.9Q337.3 207.2 337.3 205.5z" fill="#fff"/>
+      <rect x="177" y="232" width="48" height="3" rx="1.5" fill="#5e5e5e"/>
+    </g>
+
+    <text x="201" y="364.2" font-size="13.2" text-anchor="middle" class="faint">Today 1:52 PM</text>
+    ${m}
+    ${d(35.8,758.7,12.6)}${l(62.6,765,17.2,146,`Placing your order`,`think`)}
+
+    ${u(r(30.4,794.4,371.6,843.6,24.6),`#191919`)}
+    <circle cx="55" cy="819" r="17" fill="#2c2c2e"/><path d="M48.2 819h13.6M55 812.2v13.6" stroke="#cbc7d1" stroke-width="1.3"/>
+    ${l(80,823.6,17.2,140,`Ask Shopping Bot`,`dim`)}
+  </svg>`);let h=[...i.querySelectorAll(`[data-eyes]`)],g=[...i.querySelectorAll(`[data-bar]`)],_=i.querySelector(`#gv-think`),v=[[.125,.3],[.27,.2],[.16,.4]],y=s.map((e,t)=>({look:0,now:[...e[0]],next:2.4+t*.9,blink:3+t*1.7})),b=[...o],x=0;n(i,(e,n)=>{if(x+=n,h.forEach((e,t)=>{let r=y[t];x>r.next&&(r.look=(r.look+1)%s[t].length,r.next=x+1.4+Math.random()*2.2);let i=s[t][r.look];r.now.forEach((e,t)=>r.now[t]=e+(i[t]-e)*(1-Math.exp(-n*9))),x>r.blink+.24&&(r.blink=x+2+Math.random()*3.5);let o=x>r.blink?Math.abs(Math.cos((x-r.blink)/.24*Math.PI)):1,[c,l]=v[t];e.setAttribute(`d`,a(r.now[0],r.now[1],r.now[2],c,Math.max(.035,l*o)))}),t||!n)return;let r=Math.min(1,Math.max(0,1.6*Math.sin(x*1.15+.9)+1.25));g.forEach((e,t)=>{let i=Math.abs(Math.sin(x*6.1+t*.83)*.6+Math.sin(x*3.7-t*1.31)*.4);b[t]+=(2.6+r*i*25-b[t])*(1-Math.exp(-n*14)),e.setAttribute(`height`,b[t].toFixed(2)),e.setAttribute(`y`,(202-b[t]/2).toFixed(2))}),_.setAttribute(`gradientTransform`,`translate(${(20+x*130%330).toFixed(1)} 0)`)})};export{l as screen};
