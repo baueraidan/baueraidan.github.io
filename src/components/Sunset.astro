@@ -1,0 +1,38 @@
+---
+/**
+ * A swirling sky in seven flat colours: every blend is an ordered dither. It
+ * follows the sun where the visitor is, down to a night with stars and a moon.
+ * See scripts/sunset.ts.
+ *
+ * Place it after the words it sits behind. The script is inlined so it runs
+ * during parsing, and the sky is already there when the page first appears.
+ */
+import ts from 'typescript';
+import { zones } from '../data/zones';
+import source from '../scripts/sunset.ts?raw';
+
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: true },
+});
+const code = `(() => {const ZONES = '${zones}';${outputText}})()`;
+---
+
+<div class="sunset" aria-hidden="true">
+  <canvas data-sunset></canvas>
+</div>
+<script is:inline set:html={code} />
+
+<style>
+  .sunset {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  canvas {
+    position: absolute;
+    inset: 0 auto auto 0;
+    image-rendering: pixelated;
+  }
+</style>

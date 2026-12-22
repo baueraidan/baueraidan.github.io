@@ -1,0 +1,26 @@
+---
+import { path } from '../lib/waves';
+
+/** Bottom edge of a section, filled with the colour of the section below. */
+interface Props {
+  index: number;
+  fill: string;
+}
+const { index, fill } = Astro.props;
+---
+
+<svg class="wave" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true" style={`color:${fill}`}>
+  <path d={path(index)} data-wave={index} fill="currentColor"></path>
+</svg>
+
+<style>
+  .wave {
+    position: absolute;
+    inset: auto 0 -1px;
+    display: block;
+    width: 100%;
+    height: var(--wave);
+    overflow: visible; /* room to sway */
+    pointer-events: none;
+  }
+</style>

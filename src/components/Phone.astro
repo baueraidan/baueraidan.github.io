@@ -1,0 +1,71 @@
+---
+/**
+ * A project's interface, in a phone. The frame runs to the bottom of its section
+ * and the phone runs past that, so the wave always cuts it off.
+ */
+import '../styles/screens.css';
+
+interface Props {
+  /** The name of its file in src/screens. */
+  screen: string;
+}
+const { screen } = Astro.props;
+/** How wide each was drawn, and how far to raise it, in phone widths, so that it's centred above the wave. */
+const sizes: Record<string, [width: number, up?: number]> = {
+  'grok-voice': [402],
+  starlink: [402],
+  facefuse: [427.5],
+  'word-surge': [414, 0.26],
+  rentingway: [375],
+  slipslot: [350.7, 0.21],
+  untitled: [451.6, 0.385],
+  'traveling-salesman': [540],
+  'mandelbrot-set': [540],
+  'electron-orbitals': [540],
+  'ideal-gas-law': [541],
+  unjumble: [427.5, 0.355],
+  hexel: [350.7, 0.08],
+};
+const [width, up = 0] = sizes[screen]!;
+---
+
+<div class="frame" aria-hidden="true" data-nosnippet>
+  <div class="phone">
+    <div class="screen" data-screen={screen} style={`--w:${width};--up:${up}`}></div>
+  </div>
+</div>
+
+<style>
+  .frame {
+    --phone: min(320px, 80vw);
+    --phone-height: calc(var(--phone) * 16 / 9);
+    /* Room for the phone's shadow */
+    --room: 40px;
+    --beside: min(var(--room), var(--gutter));
+    grid-row: 1;
+    display: grid;
+    align-content: start;
+    overflow: clip;
+    margin: calc(var(--room) * -1) calc(var(--beside) * -1) 0;
+    padding: var(--room) var(--beside) 0;
+    height: calc(100% + var(--room));
+    /* How much shows, at most, before the wave takes over. */
+    min-height: calc(var(--phone-height) * 0.9 + var(--room));
+  }
+  .phone {
+    container-type: inline-size;
+    position: relative;
+    width: var(--phone);
+    height: var(--phone-height);
+    /* Zero-height in layout: it must never push the section taller. */
+    margin-bottom: calc(var(--phone-height) * -1);
+    border-radius: 24px;
+    overflow: hidden;
+    background: var(--placeholder);
+    box-shadow: 0 6px 28px rgb(35 38 47 / 0.09);
+  }
+</style>
+
+<script>
+  import '../screens';
+</script>

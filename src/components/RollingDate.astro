@@ -1,0 +1,74 @@
+---
+/**
+ * Odometer-style year or year range. Purely visual: every section also carries
+ * a real <time>, so this is hidden from assistive tech.
+ */
+import { digitWidth } from '../lib/digits';
+
+interface Props {
+  start: number;
+  end?: number | 'Present';
+}
+const { start, end } = Astro.props;
+const digits = (n: number) => String(n).split('');
+const endYear = typeof end === 'number' ? end : start;
+const mode = end === undefined ? 'none' : end === 'Present' ? 'present' : 'year';
+---
+
+<span class="rolling" data-rolling data-mode={mode} aria-hidden="true">
+  <span class="year" data-year="start">
+    {digits(start).map((d, i) => <span class="cell" style={`--d:${d};--w:${digitWidth(d)};--i:${i}`}><span class="strip"></span></span>)}
+  </span><span class="end"
+    ><span class="dash">–</span><span class="slot"
+      ><span class="year" data-year="end">
+        {digits(endYear).map((d, i) => <span class="cell" style={`--d:${d};--w:${digitWidth(d)};--i:${i}`}><span class="strip"></span></span>)}
+      </span><span class="present">Present</span></span
+    ></span
+  >
+</span>
+
+<style>
+  .rolling {
+    /* Whole pixels: a fractional row lands each digit on a different baseline. */
+    --row: round(1.6em, 1px);
+    --roll: 720ms cubic-bezier(0.5, 0, 0.15, 1);
+    display: inline-flex;
+    height: var(--row);
+    line-height: var(--row);
+    white-space: nowrap;
+    overflow: hidden;
+    /* Digits dissolve at the edges of the window instead of being cut. */
+    mask-image: linear-gradient(transparent, #000 24%, #000 76%, transparent);
+  }
+  .year { display: inline-flex; }
+  .cell {
+    width: var(--w);
+    height: var(--row);
+    overflow: clip;
+    transition: width var(--roll) calc((3 - var(--i)) * 55ms);
+  }
+  .strip {
+    display: block;
+    /* As wide as any digit, and centred on the current one */
+    width: 1em;
+    margin-left: calc((var(--w) - 1em) / 2);
+    text-align: center;
+    transform: translateY(calc(var(--d) * var(--row) * -1));
+    /* Ones move first and the rest follow, like a real counter. */
+    transition-property: transform, margin-left;
+    transition-duration: 720ms;
+    transition-timing-function: cubic-bezier(0.5, 0, 0.15, 1);
+    transition-delay: calc((3 - var(--i)) * 55ms);
+  }
+  /* Drawn from here, so the page's text isn't full of digits */
+  .strip::before { content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9'; white-space: pre; }
+
+  .end { display: inline-flex; transition: opacity 300ms, transform var(--roll); }
+  .slot { display: block; transition: transform var(--roll) 110ms; }
+  .slot > * { height: var(--row); }
+  .slot > .year { display: flex; }
+  .present { display: block; }
+
+  [data-mode='present'] .slot { transform: translateY(calc(var(--row) * -1)); }
+  [data-mode='none'] .end { opacity: 0; transform: translateX(-0.5em); }
+</style>

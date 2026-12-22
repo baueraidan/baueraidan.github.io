@@ -1,0 +1,114 @@
+:root {
+  /* Sampled from Marine Layer's four-stripe patch */
+  --wine: #84264f;
+  --red: #c93849;
+  --coral: #ec7c50;
+  --gold: #ecbb45;
+
+  /* The four stripes as the sky has them right now; sunset.ts keeps them current. */
+  --stripe-1: var(--wine);
+  --stripe-2: var(--red);
+  --stripe-3: var(--coral);
+  --stripe-4: var(--gold);
+
+  /* The hero's night end, and the lettering that sits on it */
+  --dusk: #211232;
+  --light: #fff7ea;
+
+  --paper: #fff;
+  --fog: #f6f7fb;
+  --placeholder: #e3e5eb;
+  --ink: #23262f;
+  --ink-2: #5a5f6d;
+  --ink-3: #6a707f;
+
+  --gutter: clamp(22px, 5vw, 48px);
+  --wave: clamp(26px, 5.2vw, 80px);
+  --section-top: 88px;
+  --title-line: 2.25rem;
+  --header: 76px;
+  --col-date: 168px;
+  --col-picture: 376px;
+}
+
+/* How much of the wordmark has been written, 0 to 1. Registered so it animates. */
+@property --written {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* How far the wordmark's A and B have moved apart, 0 to 1. */
+@property --apart {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: var(--header);
+  /* Only seen when pulling past the ends of the page: sky above, footer below. */
+  background: var(--dusk);
+}
+html[data-past-sky] { background: var(--fog); }
+body {
+  background: var(--fog);
+  color: var(--ink);
+  font: 400 1.0625rem / 1.6 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+
+/* The sky's colours sweep through on hover and back again on leaving. "lighten"
+   only lets them show on the dark lettering, icons included; the paler background
+   always wins. That needs an opaque, isolated --backdrop. */
+.shimmer {
+  position: relative;
+  isolation: isolate;
+  background: var(--backdrop);
+}
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+      100deg,
+      transparent 36%, var(--stripe-1) 43%, var(--stripe-2) 48%, var(--stripe-3) 53%, var(--stripe-4) 58%, transparent 65%
+    )
+    100% 0 / 300% 100% no-repeat;
+  mix-blend-mode: lighten;
+  transition: background-position 1100ms cubic-bezier(0.4, 0, 0.3, 1);
+}
+.shimmer:is(:hover, :focus-visible)::after { background-position: 0 0; }
+
+/* The sky's main colour: a light tint on the page, stronger over the sky itself. */
+::selection { background: color-mix(in srgb, var(--stripe-2) 28%, transparent); }
+.sky ::selection { background: color-mix(in srgb, var(--stripe-2) 70%, transparent); }
+:focus-visible { outline: 2px solid var(--red); outline-offset: 5px; }
+
+/* One grid for the header, hero and every section: date | words | picture.
+   Sections alternate the last two. */
+.grid {
+  display: grid;
+  grid-template-columns: var(--col-date) minmax(0, 1fr) var(--col-picture);
+  column-gap: 40px;
+  width: min(100%, 1120px + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+@media (max-width: 1080px) {
+  :root { --col-date: 144px; --col-picture: 356px; }
+  .grid { column-gap: 32px; }
+}
+@media (max-width: 1023px) {
+  :root { --section-top: 56px; --header: 64px; }
+  .grid { grid-template-columns: minmax(0, 1fr); row-gap: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
+}

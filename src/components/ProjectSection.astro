@@ -1,0 +1,132 @@
+---
+import type { Project } from '../data/projects';
+import Phone from './Phone.astro';
+import RollingDate from './RollingDate.astro';
+import Wave from './Wave.astro';
+
+interface Props {
+  project: Project;
+  index: number;
+}
+const { project: p, index } = Astro.props;
+const colors = ['var(--paper)', 'var(--fog)'];
+const id = (p.title ?? 'untitled').toLowerCase().replaceAll(' ', '-');
+---
+
+<section
+  class="project"
+  id={id}
+  aria-labelledby={`${id}-title`}
+  style={`--section:${colors[index % 2]}`}
+  data-project
+  data-start={p.start}
+  data-end={p.end}
+>
+  <div class:list={['grid', index % 2 === 0 ? 'picture-left' : 'picture-right']}>
+    <div class="info">
+      <p class="date">
+        <span class="inline-date"><RollingDate start={p.start} end={p.end} /></span>
+        <span class="static-date">
+          <time datetime={String(p.start)}>{p.start}</time>{p.end && <>–{p.end === 'Present' ? p.end : <time datetime={String(p.end)}>{p.end}</time>}</>}
+        </span>
+      </p>
+      <h2 id={`${id}-title`}>
+        {p.title ?? <i>Untitled</i>}{p.platforms && <span class="platforms"> / {p.platforms.join(', ')}</span>}
+      </h2>
+      <p class="subtitle">{p.subtitle}</p>
+      {p.text.map((t) => <p>{t}</p>)}
+      {p.links && (
+        <ul class="links">
+          {p.links.map(({ name, href }) => (
+            <li>
+              <a class="shimmer" href={href}>
+                {name}
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10.5M8.75 3.75 13 8l-4.25 4.25" /></svg>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+    <Phone screen={id} />
+  </div>
+  <div class="dissolve" aria-hidden="true"></div>
+  <Wave index={index + 1} fill={colors[(index + 1) % 2]!} />
+</section>
+
+<style>
+  .project {
+    position: relative;
+    background: var(--section);
+    padding-top: var(--section-top);
+  }
+  /* Words and pictures dissolve as they reach the header, which has no background of
+     its own. A strip of the section's colour sticks to the top of the screen, over them
+     and under the wave. It's sticky, not scripted, so it can't fall behind the scrolling.
+     Its track runs past both ends of the section, and is cut to it, so that the strip
+     neither shows early nor leaves with the last of the section. */
+  .dissolve {
+    --reach: calc(var(--header) + 72px);
+    position: absolute;
+    z-index: 1;
+    inset: calc(var(--reach) * -1) 0;
+    clip-path: inset(var(--reach) 0);
+    pointer-events: none;
+  }
+  .dissolve::before {
+    content: '';
+    position: sticky;
+    top: 0;
+    display: block;
+    height: var(--reach);
+    /* An S-curve: a straight ramp shows an edge where it starts and where it stops */
+    background: linear-gradient(
+      color-mix(in srgb, var(--section) 100%, transparent) calc(24px + (100% - 24px) * 0),
+      color-mix(in srgb, var(--section) 97.2%, transparent) calc(24px + (100% - 24px) * 0.1),
+      color-mix(in srgb, var(--section) 89.6%, transparent) calc(24px + (100% - 24px) * 0.2),
+      color-mix(in srgb, var(--section) 78.4%, transparent) calc(24px + (100% - 24px) * 0.3),
+      color-mix(in srgb, var(--section) 64.8%, transparent) calc(24px + (100% - 24px) * 0.4),
+      color-mix(in srgb, var(--section) 50%, transparent) calc(24px + (100% - 24px) * 0.5),
+      color-mix(in srgb, var(--section) 35.2%, transparent) calc(24px + (100% - 24px) * 0.6),
+      color-mix(in srgb, var(--section) 21.6%, transparent) calc(24px + (100% - 24px) * 0.7),
+      color-mix(in srgb, var(--section) 10.4%, transparent) calc(24px + (100% - 24px) * 0.8),
+      color-mix(in srgb, var(--section) 2.8%, transparent) calc(24px + (100% - 24px) * 0.9),
+      color-mix(in srgb, var(--section) 0%, transparent) calc(24px + (100% - 24px) * 1)
+    );
+  }
+  .project > :global(.wave) { z-index: 1; }
+  .info { grid-row: 1; max-width: 30rem; padding-bottom: calc(var(--wave) + 48px); }
+
+  /* The picture swaps sides from section to section; the date never moves. */
+  .picture-left {
+    grid-template-columns: var(--col-date) var(--col-picture) minmax(0, 1fr);
+    .info { grid-column: 3; }
+    :global(.frame) { grid-column: 2; justify-items: start; }
+  }
+  .picture-right {
+    grid-template-columns: var(--col-date) minmax(0, 1fr) var(--col-picture);
+    .info { grid-column: 2; }
+    :global(.frame) { grid-column: 3; justify-items: end; }
+  }
+
+  h2 { font-size: 1.75rem; line-height: var(--title-line); letter-spacing: -0.015em; font-weight: 650; text-wrap: balance; }
+  .platforms { color: var(--ink-3); font-weight: 400; }
+  .subtitle { margin-top: 6px; color: var(--ink-3); font-size: 1.125rem; text-wrap: balance; }
+  .info > p:not(.date, .subtitle) { margin-top: 18px; text-wrap: pretty; }
+
+  /* Padded to be easy to tap, and pulled back so the words still line up. */
+  .links { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 12px -8px 0; padding: 0; list-style: none; }
+  .links a { display: flex; align-items: center; gap: 6px; padding: 8px; font-weight: 500; --backdrop: var(--section); }
+  .links svg { width: 0.9em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: translate 300ms cubic-bezier(0.3, 0, 0.2, 1); }
+  .links a:is(:hover, :focus-visible) svg { translate: 3px; }
+
+  .inline-date { display: none; }
+  .static-date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  @media (max-width: 1023px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+    .grid .info { grid-column: 1; padding-bottom: 0; }
+    .grid :global(.frame) { grid-column: 1; grid-row: 2; justify-items: center; }
+    .inline-date { display: block; margin-bottom: 4px; font-size: 1.0625rem; font-weight: 500; color: var(--ink-2); }
+  }
+</style>

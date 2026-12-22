@@ -1,0 +1,143 @@
+---
+import { wordmark as w } from '../lib/wordmark';
+
+interface Props {
+  /** A second copy, for show only: it opens and closes along with the link. */
+  twin?: boolean;
+  /** Always spelled out. */
+  open?: boolean;
+}
+const { twin = false, open = false } = Astro.props;
+const Tag = twin ? 'span' : 'a';
+const id = twin ? 'wm2' : 'wm';
+
+// Painted back to front. Ink retracts first and each colour chases it, so the
+// stripe only exists while the name is in motion. See --lag in the styles.
+const layers = ['stripe-4', 'stripe-3', 'stripe-2', 'stripe-1', 'ink'];
+const words = [
+  { name: 'first', ...w.first },
+  { name: 'last', ...w.last },
+];
+const f = (n: number) => +n.toFixed(4);
+---
+
+<Tag
+  class="wordmark"
+  href={twin ? undefined : '/'}
+  aria-label={twin ? undefined : 'Aidan Bauer, home'}
+  aria-hidden={twin ? 'true' : undefined}
+  data-wordmark
+  data-open={open ? '' : undefined}
+  style={`--h:${w.height};--w-open:${w.width.open};--w-shut:${w.width.shut};--b-open:${w.open}px;--b-shut:${w.shut}px`}
+>
+  <svg viewBox={`0 ${w.top} ${w.width.open} ${w.height}`} aria-hidden="true">
+    <clipPath id={`${id}-clip`}><path d={w.clip}></path></clipPath>
+    {
+      words.map((word) => (
+        <g clip-path={word.name === 'last' ? `url(#${id}-clip)` : undefined}>
+          <g class={word.name}>
+            {word.letters.map((letter, i) => (
+              <g transform={`translate(${letter.x})`}>
+                <clipPath id={`${id}-${word.name}-${i}`}>
+                  <path d={letter.outline} />
+                </clipPath>
+                {letter.strokes.map(
+                  (s, j) =>
+                    (s.left || s.right) && (
+                      <clipPath id={`${id}-${word.name}-${i}-${j}`}>
+                        <rect x={s.right ?? -50} y="-800" width={(s.left ?? 750) - (s.right ?? -50)} height="850" />
+                      </clipPath>
+                    ),
+                )}
+                <g clip-path={`url(#${id}-${word.name}-${i})`}>
+                  {layers.map((layer) => (
+                    <g class:list={['layer', layer]}>
+                      {letter.strokes.map((s, j) => (
+                        <path
+                          d={s.d}
+                          pathLength="100"
+                          stroke-width={s.width}
+                          clip-path={s.left || s.right ? `url(#${id}-${word.name}-${i}-${j})` : undefined}
+                          style={`--from:${f(s.from)};--len:${f(s.length)}`}
+                        />
+                      ))}
+                    </g>
+                  ))}
+                </g>
+              </g>
+            ))}
+            <path class="capital" d={word.capital} />
+          </g>
+        </g>
+      ))
+    }
+  </svg>
+</Tag>
+
+<style>
+  .wordmark {
+    --duration: 1050ms;
+    --ease: cubic-bezier(0.6, 0, 0.25, 1);
+    --size: var(--wordmark-height, 22px);
+    --unit: calc(var(--size) / var(--h));
+    display: block;
+    width: calc(var(--w-shut) * var(--unit));
+    height: var(--size);
+    transition: width var(--duration) var(--ease) 300ms;
+    border-radius: 4px;
+    position: relative;
+  }
+  /* Taller than it looks, to be easy to tap */
+  a.wordmark::after { content: ''; position: absolute; inset: -11px 0; }
+  svg {
+    display: block;
+    height: 100%;
+    width: calc(var(--w-open) * var(--unit));
+    overflow: visible;
+    /* The box is as wide as the full name; only the visible part is a target. */
+    pointer-events: none;
+    /* 0 is "AB", 1 is the full name. Held back on the way in so the B never
+       overtakes the gold tip it is closing in on. */
+    --apart: 0;
+    transition: --apart var(--duration) var(--ease) 300ms;
+  }
+  .capital { fill: var(--mark); }
+
+  /* Lags taper from the first stripe to the last. The colours are the sky's. */
+  .ink { --lag: 0ms; --lead: 295ms; stroke: var(--mark); }
+  .stripe-1 { --lag: 75ms; --lead: 220ms; stroke: var(--stripe-1); }
+  .stripe-2 { --lag: 135ms; --lead: 160ms; stroke: var(--stripe-2); }
+  .stripe-3 { --lag: 180ms; --lead: 115ms; stroke: var(--stripe-3); }
+  .stripe-4 { --lag: 215ms; --lead: 80ms; stroke: var(--stripe-4); }
+
+  /* --written runs 0 → 1 across the word (registered in global.css); each
+     stroke draws during its own slice of it, and undraws in reverse. */
+  .layer {
+    --written: 0;
+    transition: --written var(--duration) var(--ease) var(--lag);
+  }
+  .layer path {
+    fill: none;
+    stroke-dasharray: 100 200;
+    stroke-dashoffset: calc(100 - 100 * clamp(0, (var(--written) - var(--from)) / var(--len), 1));
+  }
+  .last {
+    transform: translateX(calc(var(--b-shut) + (var(--b-open) - var(--b-shut)) * var(--apart)));
+  }
+
+  .wordmark[data-open],
+  :global(:root:has(a.wordmark:is(:hover, :focus-visible))) .wordmark {
+    width: calc(var(--w-open) * var(--unit));
+    transition-delay: 0ms;
+
+    .layer {
+      --written: 1;
+      transition-delay: var(--lead);
+    }
+    svg {
+      --apart: 1;
+      /* The B steps aside quickly, ahead of the gold tip. */
+      transition: --apart 1000ms cubic-bezier(0.48, 0, 0.2, 1);
+    }
+  }
+</style>

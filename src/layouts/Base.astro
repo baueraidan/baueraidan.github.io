@@ -1,0 +1,68 @@
+---
+import { Font } from 'astro:assets';
+import '../styles/global.css';
+
+const title = 'Aidan Bauer • Portfolio';
+interface Props {
+  /** For pages that aren't the home page. */
+  name?: string;
+}
+const { name } = Astro.props;
+const description =
+  'Aidan Bauer leads the Grok Voice research and software teams. Previously the Starlink app and Starlink.com.';
+// Tells search engines whose page this is, and which profiles are theirs.
+const profile = {
+  '@context': 'https://schema.org',
+  '@type': 'ProfilePage',
+  url: Astro.site,
+  mainEntity: {
+    '@type': 'Person',
+    name: 'Aidan Bauer',
+    url: Astro.site,
+    jobTitle: 'Engineer',
+    worksFor: { '@type': 'Organization', name: 'SpaceX' },
+    homeLocation: { '@type': 'Place', name: 'San Francisco, CA' },
+    sameAs: ['https://x.com/aidan_bau', 'https://www.linkedin.com/in/aidanbauer/'],
+  },
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{name ? `${name} • Aidan Bauer` : title}</title>
+    {name && <meta name="robots" content="noindex" />}
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#211232" />
+    {!name && <link rel="canonical" href={Astro.site} />}
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Aidan Bauer" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:image" content={new URL('/preview.png', Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Aidan Bauer, in front of a swirling, dithered sunset" />
+    <meta name="twitter:card" content="summary_large_image" />
+    {!name && <script is:inline type="application/ld+json" set:html={JSON.stringify(profile)} />}
+    <Font cssVariable="--font-sans" preload />
+    {(['--screen-albert', '--screen-din', '--screen-lobster', '--screen-roboto', '--screen-varela'] as const).map((v) => <Font cssVariable={v} />)}
+    <noscript>
+      <style is:inline>
+        .rail { display: none; }
+        .static-date { position: static !important; width: auto !important; height: auto !important; clip-path: none !important; }
+        .inline-date { display: none !important; }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
