@@ -1,7 +1,6 @@
 ---
 import type { Project } from '../data/projects';
 import Phone from './Phone.astro';
-import RollingDate from './RollingDate.astro';
 import Wave from './Wave.astro';
 
 interface Props {
@@ -25,7 +24,6 @@ const id = (p.title ?? 'untitled').toLowerCase().replaceAll(' ', '-');
   <div class:list={['grid', index % 2 === 0 ? 'picture-left' : 'picture-right']}>
     <div class="info">
       <p class="date">
-        <span class="inline-date"><RollingDate start={p.start} end={p.end} /></span>
         <span class="static-date">
           <time datetime={String(p.start)}>{p.start}</time>{p.end && <>–{p.end === 'Present' ? p.end : <time datetime={String(p.end)}>{p.end}</time>}</>}
         </span>
@@ -120,13 +118,13 @@ const id = (p.title ?? 'untitled').toLowerCase().replaceAll(' ', '-');
   .links svg { width: 0.9em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: translate 300ms cubic-bezier(0.3, 0, 0.2, 1); }
   .links a:is(:hover, :focus-visible) svg { translate: 3px; }
 
-  .inline-date { display: none; }
+  /* On wide screens the rolling date on the left shows it instead. */
   .static-date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   @media (max-width: 1023px) {
     .grid { grid-template-columns: minmax(0, 1fr); }
     .grid .info { grid-column: 1; padding-bottom: 0; }
     .grid :global(.frame) { grid-column: 1; grid-row: 2; justify-items: center; }
-    .inline-date { display: block; margin-bottom: 4px; font-size: 1.0625rem; font-weight: 500; color: var(--ink-2); }
+    .static-date { position: static; display: block; width: auto; height: auto; clip-path: none; margin-bottom: 4px; font-size: 1.0625rem; font-weight: 500; color: var(--ink-2); }
   }
 </style>

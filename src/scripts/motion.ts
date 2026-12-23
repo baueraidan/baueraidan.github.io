@@ -64,26 +64,6 @@ addEventListener('scroll', queue, { passive: true });
 addEventListener('resize', queue);
 update();
 
-// Narrow screens have no rail. Each date sits above its title instead, and
-// rolls over from the previous project's date as it comes into view.
-const onEnter = new IntersectionObserver(
-  (entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      setDate(target, target.closest<HTMLElement>('[data-project]')!.dataset);
-      onEnter.unobserve(target);
-    }
-  },
-  { rootMargin: '0px 0px -18% 0px' },
-);
-sections.forEach((section, i) => {
-  const date = section.querySelector('.inline-date')!;
-  if (i > 0 && section.getBoundingClientRect().top > innerHeight) {
-    setDate(date, sections[i - 1]!.dataset);
-  }
-  onEnter.observe(date);
-});
-
 // The heart beats, once, when it's first seen.
 const heart = document.querySelector('[data-heart]')!;
 new IntersectionObserver(
