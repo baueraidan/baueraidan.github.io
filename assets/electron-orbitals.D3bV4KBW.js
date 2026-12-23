@@ -1,15 +1,20 @@
-import{n as e}from"./util.BwMyc8ZA.js";import{t}from"./shader.Dr9E7NXs.js";var n=`
+import{n as e}from"./util.B49yTG4_.js";import{t}from"./shader.B_5YaVxj.js";var n=`
 uniform mat3 turn;
 float f(vec3 p){float r=length(p);return abs(3.*p.z*p.z-r*r)*exp(-r/3.)/2.5-1.;}
 vec4 hit(vec2 px){
   vec2 s=(px-size*vec2(.5,.59))/size.x*45.5;
   vec3 o=turn*vec3(s*.72,58.),d=turn*normalize(vec3(s*.28,-58.));
-  float t=58.-19.,step=38./110.,last=t;
+  // The whole surface lies within 16 of the nucleus. Most rays miss that, and the rest skip to it.
+  float b=dot(o,d),h=b*b-dot(o,o)+256.;
+  if(h<0.)return vec4(0,0,0,1);
+  h=sqrt(h);
+  float step=38./110.,t=39.+max(0.,floor((-b-h-39.)/step))*step,last=t;
   for(int i=0;i<110;i++){
+    if(t>h-b)break;
     if(f(o+d*t)>0.){
-      float a=last,b=t;
-      for(int k=0;k<8;k++){float m=(a+b)*.5;if(f(o+d*m)>0.)b=m;else a=m;}
-      vec3 p=o+d*b;vec2 e=vec2(.02,0);
+      float a=last,c=t;
+      for(int k=0;k<8;k++){float m=(a+c)*.5;if(f(o+d*m)>0.)c=m;else a=m;}
+      vec3 p=o+d*c;vec2 e=vec2(.02,0);
       vec3 n=-normalize(vec3(f(p+e.xyy)-f(p-e.xyy),f(p+e.yxy)-f(p-e.yxy),f(p+e.yyx)-f(p-e.yyx)));
       return vec4(n*turn*.5+.5,1);
     }
