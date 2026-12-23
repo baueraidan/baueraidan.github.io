@@ -3,7 +3,7 @@ import { animate } from './util';
 type Uniform = (name: string) => WebGLUniformLocation | null;
 
 /** A full-size fragment shader. `set` runs before each frame, to fill in uniforms. */
-export function shader(host: HTMLElement, w: number, h: number, source: string, set: (u: Uniform, gl: WebGLRenderingContext, now: number) => void) {
+export function shader(host: HTMLElement, w: number, h: number, source: string, set: (u: Uniform, gl: WebGLRenderingContext, now: number) => void, fps?: number) {
   const el = document.createElement('canvas');
   const scale = (320 / w) * Math.min(2, devicePixelRatio || 1);
   el.width = Math.round(w * scale);
@@ -52,5 +52,5 @@ export function shader(host: HTMLElement, w: number, h: number, source: string, 
   prepare();
   animate(host, (now) => {
     if (!gl.isContextLost()) draw((last = now));
-  });
+  }, fps);
 }

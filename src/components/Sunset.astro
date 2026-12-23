@@ -14,7 +14,9 @@ import source from '../scripts/sunset.ts?raw';
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: true },
 });
-const code = `(() => {const ZONES = '${zones}';${outputText}})()`;
+// The shaders are text, so their comments and indents have to be taken out here.
+const small = outputText.replaceAll(/`\n(?:\\`|[^`])*`/g, (glsl) => glsl.replaceAll(/\\`/g, '').replaceAll(/\/\/.*$/gm, '').replaceAll(/\n\s*/g, '\n').replaceAll(/ *([-+*/=<>,;{}()?:]) */g, '$1'));
+const code = `(() => {const ZONES = '${zones}';${small}})()`;
 ---
 
 <div class="sunset" aria-hidden="true">

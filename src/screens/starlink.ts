@@ -1,4 +1,4 @@
-import { canvas, html, type Screen } from './util';
+import { canvas, html, wait, type Screen } from './util';
 
 // The floor and its light, fitted to the app's own pixels.
 type Pair = [number, number];
@@ -11,48 +11,61 @@ const CABLE: Pair[] = [[117, 2.31], [96.7, 5.4], [28.7, 15.3]];
 const SHADOWS = [[255.8, 332.1, -0.6745, 42.31, 13.27, 0.9734], [259, 380.5, 0.2844, 18.14, 6.493, 1], [316.8, 361.4, -0.3127, 181.5, 57.2, -0.3], [63.29, 431.8, -0.01179, 13.23, 8.112, 0.4978], [247.6, 456.9, -0.329, 41.78, 5.324, 0.5657], [342.1, 438.1, 0.1942, 456.2, 28.49, 0.1602], [198.9, 465.6, -1.01, 9.029, 12.96, 0.7838], [-1825, 367, -3.068, 79280, 25.32, 0.04933], [283, 437, -0.2, 13, 7, 0.36], [188, 353, 0.3, 14, 9, 0.09]] as const;
 
 const away = (x: number, y: number, a: number, b: number, c: number, d: number) => {
-  const [dx, dy] = [c - a, d - b];
+  const dx = c - a, dy = d - b;
   const t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy)));
   return Math.hypot(x - a - t * dx, y - b - t * dy);
 };
-const light = (d: number, falloff: Pair[]) => {
-  let sum = 0;
-  if (d < 130) for (const [a, reach] of falloff) sum += a * Math.exp(-d / reach);
-  return sum;
+/** A function of 0 to `end`, looked up instead of worked out for every pixel. */
+const table = (end: number, f: (x: number) => number) => {
+  const N = 4096;
+  const values = Float32Array.from({ length: N + 1 }, (_, i) => f((i / N) * end));
+  return (x: number) => (x < end ? values[Math.round((x / end) * N)]! : 0);
 };
+const falloff = (pairs: Pair[]) => table(130, (d) => pairs.reduce((sum, [a, reach]) => sum + a * Math.exp(-d / reach), 0));
 
-/** Paints the lit floor, from `top` down. */
-function floor(host: HTMLElement, top: number) {
+/** Paints the lit floor, from `top` down. In slices, so that scrolling never waits for it. */
+async function floor(host: HTMLElement, top: number) {
   const { el, ctx } = canvas(host, 402, 874);
   const { width, height } = el;
-  const image = ctx.createImageData(width, height);
   const u = 402 / width;
+  const [beam, cable, shade] = [falloff(BEAM), falloff(CABLE), table(16, (m) => Math.exp(-m / 2))];
   const shadows = SHADOWS.map(([x, y, a, rx, ry, k]) => ({ x, y, k, c: Math.cos(a) / rx, s: Math.sin(a) / rx, d: -Math.sin(a) / ry, e: Math.cos(a) / ry }));
-  for (let row = 0, i = 0; row < height; row++) {
-    const y = top + (row + 0.5) * u;
-    const k = Math.max(1, FLOOR.findIndex(([at]) => at > y));
-    const [[y0, a], [y1, b]] = y > 873 ? [[0, 2], [1, 2]] : [FLOOR[k - 1]!, FLOOR[k]!];
-    const base = a! + (b! - a!) * Math.min(1, (y - y0!) / (y1! - y0!));
-    const lit = y < 570;
-    for (let col = 0; col < width; col++, i += 4) {
-      const x = (col + 0.5) * u;
-      let v = base;
-      if (lit) {
-        v *= 1 - 0.262 * ((x - 210.0) / 200) ** 2;
-        for (const o of shadows) {
-          const [p, q] = [x - o.x, y - o.y];
-          const m = (p * o.c + q * o.s) ** 2 + (p * o.d + q * o.e) ** 2;
-          if (m < 16) v *= 1 - o.k * Math.exp(-m / 2);
+  const SLICE = 8;
+  let since = performance.now();
+  for (let start = 0; start < height; start += SLICE) {
+    const image = ctx.createImageData(width, Math.min(SLICE, height - start));
+    const pixels = new Uint32Array(image.data.buffer);
+    for (let i = 0; i < pixels.length; ) {
+      const y = top + (start + i / width + 0.5) * u;
+      const k = Math.max(1, FLOOR.findIndex(([at]) => at > y));
+      const [[y0, a], [y1, b]] = y > 873 ? [[0, 2], [1, 2]] : [FLOOR[k - 1]!, FLOOR[k]!];
+      const base = a! + (b! - a!) * Math.min(1, (y - y0!) / (y1! - y0!));
+      const lit = y < 570;
+      for (let col = 0; col < width; col++, i++) {
+        const x = (col + 0.5) * u;
+        let v = base;
+        if (lit) {
+          v *= 1 - 0.262 * ((x - 210.0) / 200) ** 2;
+          for (const o of shadows) {
+            const p = x - o.x, q = y - o.y;
+            const m = (p * o.c + q * o.s) ** 2 + (p * o.d + q * o.e) ** 2;
+            if (m < 16) v *= 1 - o.k * shade(m);
+          }
+          v += beam(away(x, y, 346.6, -17, 277, 346));
+          v += cable(Math.min(away(x, y, 250, 369.9, 96, 417.5), away(x, y, 80.4, 428, 173.4, 474.4), away(x, y, 173.4, 474.4, 197, 466.7)));
+          // A little noise keeps the dark gradients from banding
+          v += Math.random() - 0.5;
         }
-        v += light(away(x, y, 346.6, -17, 277, 346), BEAM);
-        v += light(Math.min(away(x, y, 250, 369.9, 96, 417.5), away(x, y, 80.4, 428, 173.4, 474.4), away(x, y, 173.4, 474.4, 197, 466.7)), CABLE);
+        const level = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+        pixels[i] = 0xff000000 | (level * 0x010101);
       }
-      // A little noise keeps the dark gradients from banding
-      image.data[i] = image.data[i + 1] = image.data[i + 2] = v + (lit ? Math.random() - 0.5 : 0);
-      image.data[i + 3] = 255;
+    }
+    ctx.putImageData(image, 0, start);
+    if (performance.now() - since > 4) {
+      await wait(0);
+      since = performance.now();
     }
   }
-  ctx.putImageData(image, 0, 0);
 }
 
 /** The Starlink app's home screen, measured from a screenshot at 402 × 874. */
@@ -64,7 +77,7 @@ export const screen: Screen = (host) => {
   const row = (y: number, name: string, note: string) => text(63.9, y + 13.5, 19.8, name, 'b') + text(64.2, y + 36.8, 15.55, note, 'dim') + chevron(362, y + 19.3, 7);
   // The status bar's room, less a margin
   const top = 28;
-  floor(host, top);
+  void floor(host, top);
   html(
     host,
     `<svg class="fill sx" viewBox="0 ${top} 402 874" fill="none" stroke-linejoin="round">

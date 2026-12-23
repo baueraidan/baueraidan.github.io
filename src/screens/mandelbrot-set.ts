@@ -24,5 +24,5 @@ export const screen: Screen = (host) => {
     gl.uniform2f(u('centre'), lerp(0.4045, 0.4042, k), lerp(0.1445, 0.1425, k));
     gl.uniform1f(u('width'), width);
     gl.uniform1f(u('low'), 13 + (Math.log2(2.7 / width) - 7.4) * 1.6);
-  });
+  }, 30); // it drifts too slowly for more to show
 };

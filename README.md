@@ -12,4 +12,5 @@ Astro, static output, no UI framework.
 | Colors, spacing, grid | `src/styles/global.css` |
 | Wordmark shape / motion | `src/lib/wordmark.ts` / `src/components/Wordmark.astro` |
 | Projects' screens / their size | `src/screens/` / `src/components/Phone.astro` |
+| Fonts, and which screens use them | `astro.config.mjs` / `fonts.build.mjs` |
 | Title, description, search and sharing tags | `src/layouts/Base.astro` |

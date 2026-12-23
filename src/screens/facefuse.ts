@@ -4,7 +4,7 @@ import { calm, html, seen, wait, type Screen } from './util';
 export const screen: Screen = (host) => {
   const card = (x: number, emoji: string, name: string) => `<div class="ff-card" style="left:${x}px" data-card="${name}"><span>${emoji}</span>${name}</div>`;
   const label = (x: number, text: string) => `<p class="ff-label" style="left:${x}px">${text}</p>`;
-  const photo = (name: string) => `background-image:url(/screens/face-${name}.jpg)`;
+  const photo = (name: string) => `background-image:url(/screens/face-${name}.avif)`;
   html(
     host,
     `<i class="ff-thumb" style="left:34px;${photo('a')}"></i><i class="ff-thumb" style="left:252px;${photo('b')}"></i>

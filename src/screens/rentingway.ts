@@ -38,7 +38,7 @@ export const screen: Screen = (host) =>
      <div class="rf-pills"><span>Add Unit</span><span class="red">Remove Property</span><span class="blue">Message Tenants</span></div>
      ${tenants
        .map(
-         ([name, rent, photo], i) => `<div class="rf-unit"><div class="rf-rent"><b>${i + 1}</b><span>${rent}</span></div><i style="background-image:url(/screens/${photo}.jpg)"></i><p>${name}</p>
+         ([name, rent, photo], i) => `<div class="rf-unit"><div class="rf-rent"><b>${i + 1}</b><span>${rent}</span></div><i style="background-image:url(/screens/${photo}.avif)"></i><p>${name}</p>
          <div class="rf-pills"><span>Invite Tenants</span><span class="red">Remove Unit</span></div></div>`,
        )
        .join('')}`,

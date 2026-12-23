@@ -18,14 +18,15 @@ export const seen = (el: Element) =>
     o.observe(el);
   });
 
-/** Calls draw every frame while it's on screen; just once if motion is unwelcome. */
-export function animate(el: Element, draw: (seconds: number, dt: number) => void) {
+/** Calls draw every frame, or up to `fps` times a second, while it's on screen; just once if motion is unwelcome. */
+export function animate(el: Element, draw: (seconds: number, dt: number) => void, fps = Infinity) {
   let frame = 0;
   let last = 0;
   const loop = (now: number) => {
+    frame = requestAnimationFrame(loop);
+    if (now - last < 1000 / fps - 4) return;
     draw(now / 1000, Math.min(0.05, (now - last) / 1000));
     last = now;
-    frame = requestAnimationFrame(loop);
   };
   draw(0, 0);
   if (calm) return;
