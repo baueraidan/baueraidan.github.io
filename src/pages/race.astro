@@ -28,9 +28,10 @@
   body { position: fixed; inset: 0; font: 500 1rem/1.4 system-ui, sans-serif; color: #1d2735; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; opacity: 0; transition: opacity 0.5s; }
   canvas[data-laid] { opacity: 1; }
-  p { position: absolute; pointer-events: none; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 1px 3px #0b2340a0, 0 0 16px #0b234070; }
-  .score { inset: calc(env(safe-area-inset-top) + 14px) 0 auto; text-align: center; font-size: 3rem; line-height: 1; font-weight: 750; letter-spacing: -0.02em; transform-origin: 50% 0; transition: scale 0.35s cubic-bezier(0.3, 1.5, 0.5, 1), translate 0.35s; }
-  .best { inset: calc(env(safe-area-inset-top) + 66px) 0 auto; text-align: center; font-size: 1.125rem; line-height: 1; font-weight: 650; opacity: 0.75; transition: translate 0.35s, opacity 0.35s; }
+  @font-face { font-family: 'Race Arcade'; src: url('../assets/fonts/arcade.woff2') format('woff2'); font-display: block; }
+  p { position: absolute; pointer-events: none; font-variant-numeric: tabular-nums; font-family: 'Race Arcade', system-ui, sans-serif; color: #fff; letter-spacing: 0.02em; -webkit-text-stroke: 0.1em #14233c; paint-order: stroke fill; }
+  .score { inset: calc(env(safe-area-inset-top) + 14px) 0 auto; text-align: center; font-size: 3rem; line-height: 1; transform-origin: 50% 0; transition: scale 0.35s cubic-bezier(0.3, 1.5, 0.5, 1), translate 0.35s; }
+  .best { inset: calc(env(safe-area-inset-top) + 66px) 0 auto; text-align: center; font-size: 1.25rem; line-height: 1; transition: translate 0.35s, opacity 0.35s; }
   body[data-state='over'] .score { scale: 1.9; translate: 0 14px; }
   body[data-state='over'] .best { translate: 0 62px; }
   .score[data-record] + .best { opacity: 0; }

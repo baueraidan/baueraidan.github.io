@@ -1,14 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { seeded } from '../game';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export function seeded(a: number) {
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { seeded };
 
 const hash = (x: number, y: number) => {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -61,8 +55,32 @@ export class Kit {
 
   mesh(material: THREE.Material) {
     const mesh = new THREE.Mesh(this.merge(), material);
-    mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
+  }
+}
+
+/** What's shared, by number: see pack.ts. */
+export const things: object[] = [];
+export const known = new Map<object, number>();
+export function share<T extends object>(thing: T) {
+  known.set(thing, things.length);
+  things.push(thing);
+  return thing;
+}
+
+/** Makes one mesh of all those straight inside a group that are made of the same thing: fewer to draw. */
+export function fuse(group: THREE.Group) {
+  const alike = new Map<THREE.Material, THREE.Mesh[]>();
+  for (const o of group.children) if (o instanceof THREE.Mesh) alike.set(o.material as THREE.Material, [...(alike.get(o.material as THREE.Material) ?? []), o]);
+  for (const [material, list] of alike) {
+    const shapes = list.map((o) => {
+      o.removeFromParent();
+      o.updateMatrix();
+      const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix);
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal'].includes(name)) g.deleteAttribute(name);
+      return g;
+    });
+    group.add(new THREE.Mesh(mergeVertices(mergeGeometries(shapes)!), material));
   }
 }
 
@@ -70,6 +88,8 @@ export const at = (x: number, y: number, z: number, turn = 0, scale = 1) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3(scale, scale, scale));
 
 export function paint(size: number | [number, number], draw: (c: CanvasRenderingContext2D, w: number, h: number) => void) {
+  // The thread that makes the land has nothing to draw on, and no need to.
+  if (typeof document === 'undefined') return new THREE.Texture();
   const [w, h] = typeof size === 'number' ? [size, size] : size;
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -81,11 +101,35 @@ export function paint(size: number | [number, number], draw: (c: CanvasRendering
   return texture;
 }
 
-const NOISE = `
-float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-float n3(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);
- return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
- mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
+/** Soft noise that repeats, in a picture: far cheaper to look up for every pixel than to work out. */
+let grainy: THREE.DataTexture | null = null;
+export function grain() {
+  if (grainy) return grainy;
+  const n = 128;
+  const random = seeded(8);
+  const layer = (cells: number) => {
+    const at = Array.from({ length: cells * cells }, random);
+    return (x: number, y: number) => {
+      const [i, j] = [Math.floor(x * cells), Math.floor(y * cells)];
+      const [u, v] = [smooth(x * cells - i, 0, 1), smooth(y * cells - j, 0, 1)];
+      const a = (p: number, q: number) => at[((q % cells) * cells) + (p % cells)]!;
+      return (a(i, j) * (1 - u) + a(i + 1, j) * u) * (1 - v) + (a(i, j + 1) * (1 - u) + a(i + 1, j + 1) * u) * v;
+    };
+  };
+  const [big, mid, small] = [layer(8), layer(16), layer(43)];
+  const data = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const [x, y] = [(i % n) / n, Math.floor(i / n) / n];
+    data.set([(mid(x, y) * 0.6 + small(x, y) * 0.4) * 255, big(x, y) * 255, mid(x, y) * 255, 255], i * 4);
+  }
+  grainy = new THREE.DataTexture(data, n, n);
+  grainy.wrapS = grainy.wrapT = THREE.RepeatWrapping;
+  grainy.magFilter = THREE.LinearFilter;
+  grainy.minFilter = THREE.LinearMipmapLinearFilter;
+  grainy.generateMipmaps = true;
+  grainy.needsUpdate = true;
+  return grainy;
+}
 
 /** Standing surfaces: a few soft steps of light, with brushwork in the colour. `soft` lights both faces alike, by
  * their given normals, so that grass takes the light of the ground it stands on. */
@@ -93,13 +137,11 @@ export function surface(options: Parameters<typeof make>[0] = {}) {
   const material = make(options, false);
   // The same, but melting into what's behind it far off. Only for what is: it costs more.
   material.userData.far = make(options, true);
-  return material;
+  return share(material);
 }
 
 /** Metres from the eye at which small things have shrunk away, the last of them and the first. */
-export const THIN = [40, 190] as const;
-/** Metres from the eye over which shadows fade. */
-export const DUSK = [62, 125] as const;
+export const THIN = [35, 135] as const;
 /** Metres from the eye over which the land melts away. */
 export const FADE = [285, 365] as const;
 export const MELT = `if (smoothstep(${FADE[0]}., ${FADE[1]}., far) > fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) * .98 + .01) discard;`;
@@ -109,6 +151,7 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
   const shared = { map, vertexColors: vertex, color, side: double || soft ? THREE.DoubleSide : THREE.FrontSide };
   const material = new THREE.MeshToonMaterial({ ...shared, gradientMap: ramp() });
   material.onBeforeCompile = (s) => {
+    s.uniforms.grain = { value: grain() };
     if (soft) {
       s.uniforms.wind = wind;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wind;').replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -126,16 +169,15 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
       #endif
       vBrush = (modelMatrix * brushAt).xyz;`,
     );
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBrush;${NOISE}`).replace(
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBrush; uniform sampler2D grain;`).replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      float strokes = n3(vBrush * vec3(1.1, 2.6, 1.1)) * .6 + n3(vBrush * vec3(4., 7., 4.)) * .4;
-      float wash = n3(vBrush * .16);
+      vec2 flat2 = vec2(vBrush.x + vBrush.y * .8, vBrush.z - vBrush.y * 1.3);
+      float strokes = texture2D(grain, flat2 * .085).r;
+      float wash = texture2D(grain, flat2 * .017).g;
       diffuseColor.rgb *= 1.0 + ${brush.toFixed(2)} * (strokes - .5) * 2.0;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 1.0, .84), wash * .6);`,
     );
-    // Shadows come up gradually with nearness, well inside where they're cast
-    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', `float dusk = 1. - smoothstep(${DUSK[0]}., ${DUSK[1]}., length(vViewPosition));\n${THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow.shadowIntensity', 'directionalLightShadow.shadowIntensity * dusk')}`);
     if (melts) s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `float far = length(vViewPosition); ${MELT}`);
     if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };

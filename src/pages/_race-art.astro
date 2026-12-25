@@ -13,14 +13,13 @@
   <body>
     <canvas></canvas>
     <script>
-      import { seeded } from '../race/art/kit';
       import { View } from '../race/art/view';
       import { Game } from '../race/game';
 
       const ask = new URLSearchParams(location.search);
       const number = (name: string, or: number) => Number(ask.get(name) ?? or);
       const act = ask.get('act');
-      const game = new Game({ left: false, right: false, thumb: false }, seeded(number('seed', 1)));
+      const game = new Game({ left: false, right: false, thumb: false }, null, number('seed', 1));
       const to = number('s', 60);
       // Near something: the nth of its kind
       const near = ask.get('near') as 'corners' | 'ramps' | 'blocks' | 'narrows' | null;
@@ -35,7 +34,7 @@
       }
       if (act === 'boost' || act === 'super' || act === 'flip') [game.boost, game.boostLevel, game.boostTier] = [2, 1, act === 'boost' ? 2 : 4];
       if (act === 'flip') [game.flip, game.flight, game.y] = [true, number('f', 0.4), 3.2];
-      const view = new View(document.querySelector('canvas')!, { matches: false }, { keep: true, level: 0 });
+      const view = new View(document.querySelector('canvas')!, { matches: false }, { keep: true, level: number('level', 0) });
       view.show(game);
       Object.assign(window, { view, game });
       if (ask.has('run')) {
@@ -65,11 +64,11 @@
       } else {
       const began = performance.now();
       const at = game.s;
-      while (!view.draw(game, 1 / 60, 1e6));
+      while (!view.draw(game, 1 / 60)) await new Promise((r) => setTimeout(r, 5));
       const took = performance.now() - began;
       for (let i = 60; i >= 0; i--) {
         game.s = at - i * 0.8;
-        view.draw(game, 1 / 60, 1e6);
+        view.draw(game, 1 / 60);
       }
       const { calls, triangles } = view.renderer.info.render;
       document.title = `${calls} calls, ${triangles} triangles`;

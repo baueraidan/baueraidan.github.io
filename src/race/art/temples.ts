@@ -5,8 +5,7 @@ type Tones = { tile: string; ridge: string; wood: string; under: string; wall: s
 const c: Tones = { tile: '#4f6680', ridge: '#39495f', wood: '#d63c22', under: '#8f2c1c', wall: '#fff3dc', timber: '#8a5636', gold: '#f2c14e', stone: '#b9b0a6' };
 
 /** A tiled roof that sweeps up at the corners, from `a` by `b` at the eaves to `a2` by `b2` at the top (half sizes). */
-function roof(a: number, b: number, a2: number, b2: number, h: number, lift: number, drop = 0, ribs = true) {
-  const [n, m] = [40, 9];
+function roof(a: number, b: number, a2: number, b2: number, h: number, lift: number, drop = 0, ribs = true, [n, m] = [24, 5]) {
   const position: number[] = [], index: number[] = [];
   for (let side = 0; side < 4; side++) {
     const start = position.length / 3;
@@ -36,16 +35,16 @@ function roof(a: number, b: number, a2: number, b2: number, h: number, lift: num
 /** The roof, its thick eaves, the timbers under it and the ridges down its corners. */
 function cover(kit: Kit, y: number, a: number, b: number, a2: number, b2: number, h: number, lift: number, thick = 0.32) {
   kit.add(roof(a, b, a2, b2, h, lift), c.tile, at(0, y, 0));
-  const under = roof(a * 0.985, b * 0.985, a2, b2, h * 0.55, lift, thick, false);
+  const under = roof(a * 0.985, b * 0.985, a2, b2, h * 0.55, lift, thick, false, [10, 2]);
   under.index!.array.reverse();
   under.computeVertexNormals();
   kit.add(under, c.under, at(0, y, 0));
   // Edge of the eaves
   const edge: number[] = [];
   for (let side = 0; side < 4; side++) {
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 12; i++) {
       const point = (k: number, low: number) => {
-        const u = (k / 24) * 2 - 1;
+        const u = (k / 12) * 2 - 1;
         const f = 1 + 0.045 * Math.abs(u) ** 4;
         const [x, z] = side === 0 ? [u * a, b] : side === 1 ? [a, -u * b] : side === 2 ? [-u * a, -b] : [-a, u * b];
         return [x * f, lift * Math.abs(u) ** 3.2 - low, z * f];
@@ -64,7 +63,7 @@ function cover(kit: Kit, y: number, a: number, b: number, a2: number, b2: number
       const f = 1 + 0.045 * (1 - v);
       return new THREE.Vector3(sx * (a + (a2 - a) * v) * f, h * v ** 1.6 + lift * (1 - v) ** 2 + 0.12, sz * (b + (b2 - b) * v) * f);
     }));
-    kit.add(new THREE.TubeGeometry(path, 14, 0.17, 6), c.ridge, at(0, y, 0));
+    kit.add(new THREE.TubeGeometry(path, 8, 0.17, 4), c.ridge, at(0, y, 0));
   }
 }
 
@@ -74,8 +73,8 @@ function storey(kit: Kit, y: number, a: number, b: number, h: number, bays: numb
   for (let i = 0; i <= bays; i++) {
     const u = (i / bays) * 2 - 1;
     for (const s of [-1, 1]) {
-      kit.add(new THREE.CylinderGeometry(0.17, 0.17, h, 8), c.wood, at(u * a, y + h / 2, s * b));
-      kit.add(new THREE.CylinderGeometry(0.17, 0.17, h, 8), c.wood, at(s * a, y + h / 2, u * b));
+      kit.add(new THREE.CylinderGeometry(0.17, 0.17, h, 5, 1, true), c.wood, at(u * a, y + h / 2, s * b));
+      kit.add(new THREE.CylinderGeometry(0.17, 0.17, h, 5, 1, true), c.wood, at(s * a, y + h / 2, u * b));
     }
   }
   for (const f of [0.06, 0.62, 0.94]) kit.box(a * 2 + 0.2, 0.18, b * 2 + 0.2, 0, y + h * f, 0, c.wood);
@@ -126,7 +125,7 @@ export function pagoda() {
   }
   kit.box(0.9, 0.5, 0.9, 0, y + 0.2, 0, c.gold);
   kit.add(new THREE.CylinderGeometry(0.07, 0.12, 7.4, 8), c.gold, at(0, y + 3.6, 0));
-  for (let i = 0; i < 9; i++) kit.add(new THREE.TorusGeometry(0.62 - i * 0.045, 0.075, 6, 16).rotateX(Math.PI / 2), c.gold, at(0, y + 1.4 + i * 0.48, 0));
+  for (let i = 0; i < 9; i++) kit.add(new THREE.TorusGeometry(0.62 - i * 0.045, 0.075, 4, 12).rotateX(Math.PI / 2), c.gold, at(0, y + 1.4 + i * 0.48, 0));
   kit.add(new THREE.SphereGeometry(0.26, 12, 10), c.gold, at(0, y + 7.2, 0)).add(new THREE.SphereGeometry(0.18, 12, 10), c.gold, at(0, y + 6.6, 0));
   return kit.mesh(surface({ brush: 0.1, double: true }));
 }
@@ -175,9 +174,9 @@ export function hall(drop = 15) {
 export function lantern() {
   const kit = new Kit();
   kit.box(0.8, 0.25, 0.8, 0, 0.12, 0, c.stone);
-  kit.add(new THREE.CylinderGeometry(0.14, 0.18, 0.95, 8), c.stone, at(0, 0.7, 0));
+  kit.add(new THREE.CylinderGeometry(0.14, 0.18, 0.95, 6), c.stone, at(0, 0.7, 0));
   kit.box(0.6, 0.14, 0.6, 0, 1.22, 0, c.stone).box(0.42, 0.4, 0.42, 0, 1.46, 0, '#ffd98a');
-  kit.add(roof(0.55, 0.55, 0.08, 0.08, 0.35, 0.12, 0, false), c.stone, at(0, 1.66, 0));
-  kit.add(new THREE.SphereGeometry(0.1, 8, 8), c.stone, at(0, 2.08, 0));
+  kit.add(roof(0.55, 0.55, 0.08, 0.08, 0.35, 0.12, 0, false, [4, 2]), c.stone, at(0, 1.66, 0));
+  kit.add(new THREE.SphereGeometry(0.1, 6, 4), c.stone, at(0, 2.08, 0));
   return kit.mesh(surface({ brush: 0.15, double: true }));
 }

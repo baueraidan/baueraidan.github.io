@@ -1,0 +1,119 @@
+import * as THREE from 'three';
+import type { Road } from '../game';
+import type { Ask } from './builder';
+import { clamp, THIN } from './kit';
+import { unpack, type Piece } from './pack';
+import { SOLID, type Spot } from './world';
+
+type Told = { id: number; gone?: string[]; all?: number; key?: string; at?: Spot; pieces?: Piece[] };
+type Part = { group: THREE.Group; at: Spot; solid?: boolean };
+
+let worker: Worker | null = null;
+let ids = 0;
+const lands = new Map<number, Land>();
+const ask = (a: Ask) => {
+  if (!worker) {
+    worker = new Worker(new URL('./builder.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }: MessageEvent<Told>) => lands.get(data.id)?.hear(data);
+  }
+  worker.postMessage(a);
+};
+
+/** The land in sight, as it comes from the other thread. */
+export class Land {
+  readonly root = new THREE.Group();
+  private id = ++ids;
+  private parts = new Map<string, Part>();
+  private waiting: { key: string; piece: Piece }[] = [];
+  private asked = -Infinity;
+  private all = false;
+
+  constructor(private road: Road, seed: number) {
+    lands.set(this.id, this);
+    this.root.matrixAutoUpdate = false;
+    ask({ id: this.id, seed, s: 0 });
+    this.asked = 0;
+  }
+
+  /** A place on the road: along it, across it, and above it. The road's right is x, and forwards is -z. */
+  place(s: number, d: number, y = 0, out = new THREE.Vector3()) {
+    const p = this.road.at(s);
+    return out.set(p.x + Math.cos(p.h) * d, this.road.y(s) + y, -(p.z - Math.sin(p.h) * d));
+  }
+
+  hear({ gone, all, key, at, pieces }: Told) {
+    for (const k of gone ?? []) {
+      this.waiting = this.waiting.filter((w) => w.key !== k);
+      const part = this.parts.get(k);
+      if (part) this.free(part.group);
+      this.parts.delete(k);
+    }
+    if (all !== undefined) this.all = true;
+    if (!key || !at || !pieces) return;
+    const group = new THREE.Group();
+    group.matrixAutoUpdate = false;
+    this.root.add(group);
+    this.parts.set(key, { group, at });
+    for (const piece of pieces) this.waiting.push({ key, piece });
+  }
+
+  /** Puts in a little of what's come, or with `hurry` everything. Says whether all that's in sight is there. */
+  update(s: number, hurry: boolean) {
+    if (s - this.asked > 5) {
+      this.asked = s;
+      ask({ id: this.id, s });
+      this.sort(s);
+    }
+    for (let n = hurry ? Infinity : 3; n > 0 && this.waiting.length; n--) {
+      const { key, piece } = this.waiting.shift()!;
+      const part = this.parts.get(key);
+      if (!part) continue;
+      part.group.add(unpack(piece));
+      part.solid = undefined;
+      if (this.waiting[0]?.key !== key) this.sort(s);
+    }
+    for (const { group, at } of this.parts.values()) {
+      if (at.from === undefined) continue;
+      const off = at.from - s;
+      for (const o of group.children) {
+        const { role, all } = o.userData;
+        if (role === 'fine') o.visible = off < 42;
+        else if (role === 'plain') o.visible = off >= 42;
+        else if (role === 'thin') {
+          const n = Math.ceil(all * clamp((THIN[1] - off * 0.85 + 8) / (THIN[1] - THIN[0]), 0, 1) ** 2);
+          (o as THREE.InstancedMesh).count = n;
+          o.visible = n > 0;
+        }
+      }
+    }
+    return this.all && !this.waiting.length;
+  }
+
+  /** What's far off melts away; what's near needn't be able to, and is cheaper for it. */
+  private sort(s: number) {
+    const here = this.road.at(s);
+    for (const part of this.parts.values()) {
+      const solid = Math.hypot(part.at.x - here.x, part.at.z - here.z) < SOLID;
+      if (part.solid === solid) continue;
+      part.solid = solid;
+      for (const o of part.group.children as THREE.Mesh[]) {
+        const own = o.userData.own as THREE.Material;
+        o.material = solid && o.userData.role !== 'always' ? own : ((own.userData.far as THREE.Material) ?? own);
+      }
+    }
+  }
+
+  private free(group: THREE.Group) {
+    group.removeFromParent();
+    for (const o of group.children) (o.userData.free as () => void)();
+  }
+
+  dispose() {
+    ask({ id: this.id, stop: true });
+    lands.delete(this.id);
+    for (const { group } of this.parts.values()) this.free(group);
+    this.parts.clear();
+    this.waiting = [];
+    this.root.removeFromParent();
+  }
+}

@@ -105,6 +105,16 @@ type Bend = { start: number; end: number; k: number };
 const STEP = 2;
 export const TREE = 1;
 
+/** The same numbers every time for the same seed. */
+export function seeded(a: number) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export class Road {
   blocks: Block[] = [];
   ramps: Ramp[] = [];
@@ -371,9 +381,13 @@ export class Game {
   private vy = 0;
   private airborne = false;
 
-  constructor(controls: Controls, random: () => number = Math.random) {
+  /** Which road it is: the same number lays the same one. */
+  readonly seed: number;
+
+  constructor(controls: Controls, random: (() => number) | null = null, seed = Math.floor(Math.random() * 1e9)) {
+    this.seed = seed;
     this.controls = controls;
-    this.road = new Road(random);
+    this.road = new Road(random ?? seeded(seed));
     this.road.extend(-40, 1100);
     this.move();
   }

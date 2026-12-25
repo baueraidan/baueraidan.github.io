@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { fuse } from './kit';
 
 /** A Rivian R2 in Catalina Cove, boiled down: two clean boxes, flush glass, one line of light at each end.
  * Shorter and taller than life, on bigger wheels. Faces -z. */
@@ -62,11 +63,10 @@ export function car() {
   const put = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
     const mesh = new THREE.Mesh(g, m);
     mesh.position.set(x, y, z);
-    mesh.castShadow = mesh.receiveShadow = true;
     body.add(mesh);
     return mesh;
   };
-  const block = (w: number, h: number, d: number, r: number, m: THREE.Material, x: number, y: number, z: number) => put(new RoundedBoxGeometry(w, h, d, 4, r), m, x, y, z);
+  const block = (w: number, h: number, d: number, r: number, m: THREE.Material, x: number, y: number, z: number) => put(new RoundedBoxGeometry(w, h, d, 2, r), m, x, y, z);
 
   // The lower box, with plain openings for the wheels
   const R = WHEEL + 0.06;
@@ -107,7 +107,7 @@ export function car() {
       for (let i = 0; i < p.count; i++) p.setX(i, s * ((HALF - 0.045) * (1 - Math.max(p.getY(i) - WAIST, 0) * lean) + out));
       if (s < 0) g.index!.array.reverse();
       g.computeVertexNormals();
-      put(g, m).castShadow = false;
+      put(g, m);
     }
   };
   side([[back + 0.06, WAIST - 0.02], [-1.24, WAIST - 0.02], [-1.46, TOP - 0.06], [back + 0.1, TOP - 0.06]], cove, 0.008);
@@ -134,7 +134,7 @@ export function car() {
   }
 
   // Wheels: a tyre and a plain disc with a few cuts
-  const tyre = plain('#1a1c21', 0.95);
+  const tyre = new THREE.MeshBasicMaterial({ color: '#0b0c0f' });
   const disc = plain('#7d868d', 0.5);
   const wheels: THREE.Group[] = [];
   for (const z of [-AXLE, AXLE]) for (const s of [-1, 1]) {
@@ -147,11 +147,11 @@ export function car() {
       slot.rotation.x = (i / 5) * Math.PI * 2 + 0.3;
       wheel.add(slot);
     }
-    wheel.traverse((o) => (o.castShadow = o.receiveShadow = true));
     wheel.rotation.order = 'YXZ';
     wheel.position.set(s * (HALF - 0.16), WHEEL, z);
     root.add(wheel);
     wheels.push(wheel);
   }
+  for (const g of [body, ...wheels]) fuse(g);
   return { root, body, wheels };
 }

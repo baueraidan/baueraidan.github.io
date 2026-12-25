@@ -5,18 +5,20 @@ import { Road, TUNING, type Game, type Vehicle } from '../game';
 import { car } from './car';
 import { clamp, lerp, paint, seeded, smooth, wind } from './kit';
 import { lens } from './lens';
-import { LEAVES, nursery } from './plants';
+import { LEAVES, nursery, SUN } from './plants';
 import { props } from './props';
 import { sky } from './sky';
 import { Magic } from './magic';
-import { materials, World } from './world';
+import { Land } from './land';
+import { materials } from './world';
 
 /** From everything to what an older phone can keep up with. */
 const LEVELS = [
-  { ratio: 1.75, samples: 4, shadow: 2048 },
-  { ratio: 1.5, samples: 2, shadow: 2048 },
-  { ratio: 1.25, samples: 2, shadow: 1024 },
-  { ratio: 1, samples: 0, shadow: 1024 },
+  { ratio: 1.5, samples: 4, leaves: 1 },
+  { ratio: 1.5, samples: 2, leaves: 0.85 },
+  { ratio: 1.25, samples: 2, leaves: 0.7 },
+  { ratio: 1, samples: 2, leaves: 0.55 },
+  { ratio: 0.8, samples: 0, leaves: 0.4 },
 ] as const;
 
 /** How each boost looks and feels, from none to super: how much wider the view, how long the shutter's open. */
@@ -100,21 +102,20 @@ export class View {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(60, 1, 0.3, 2400);
   private sun = new THREE.DirectionalLight('#fff1d2', 3.1);
-  private direction = new THREE.Vector3(0.42, 0.74, 0.52).normalize();
+  private direction = SUN;
   private heavens: THREE.Group;
   private lens: ReturnType<typeof lens>;
-  private grow = nursery(this.direction);
+  private grow = nursery();
   private stuff = materials();
   private props = props();
-  private world: World | null = null;
-  private spare: { game: Game; world: World } | null = null;
+  private world: Land | null = null;
+  private spare: { game: Game; world: Land } | null = null;
   private mine = car();
   /** The car turns over about its middle. */
   private pivot = new THREE.Group();
   private magic: Magic;
-  /** Soft shadows under the cars, so the sun's needn't be cast again every frame. */
+  /** Soft shadows under the cars. The trees' are in the ground's own colour. */
   private blots: THREE.InstancedMesh;
-  private cast = -Infinity; // where they last were
   private was = 0; // the boost before
   private rolls = 1; // which way it turns over
   private sway = 0;
@@ -128,6 +129,7 @@ export class View {
   private lines: { a: number; r: number; z: number; long: number }[] = [];
   private random = seeded(77);
   private warm = new THREE.Group();
+  private begun = false;
   private jolting = 0;
   private time = 0;
   private ended = 0;
@@ -147,20 +149,14 @@ export class View {
 
   constructor(private canvas: HTMLCanvasElement, private still: { matches: boolean }, options: { keep?: boolean; level?: number } = {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', preserveDrawingBuffer: !!options.keep });
-    this.level = options.level ?? 0;
+    // A phone's screen is small and sharp enough not to need the most.
+    this.level = options.level ?? (matchMedia('(pointer: coarse)').matches ? 1 : 0);
+    this.best = this.level;
     this.adapt = options.level === undefined;
     const { renderer, scene, sun } = this;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.shadowMap.autoUpdate = false;
     renderer.info.autoReset = false;
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.8;
-    sun.castShadow = true;
-    Object.assign(sun.shadow.camera, { left: -96, right: 96, top: 96, bottom: -96, near: 10, far: 420 });
-    sun.shadow.bias = -0.0008;
-    sun.shadow.normalBias = 0.14;
-    sun.shadow.radius = 4;
     this.heavens = sky(this.direction);
     scene.add(sun, sun.target, new THREE.HemisphereLight('#a9c8ff', '#b98a92', 1.35), this.heavens, this.puffs.points);
 
@@ -168,7 +164,6 @@ export class View {
     this.pivot.rotation.order = 'YXZ';
     this.pivot.add(this.mine.root);
     scene.add(this.pivot);
-    this.mine.root.traverse((o) => (o.castShadow = false));
     this.magic = new Magic(this.random);
     scene.add(this.magic.root);
     const blot = paint(64, (g, w) => {
@@ -226,13 +221,7 @@ export class View {
     this.camera.aspect = w / h;
     this.lens.resize(w * ratio, h * ratio, l.samples);
     this.puffs.high.value = this.magic.high.value = h * ratio;
-    const { shadow } = this.sun;
-    if (shadow.mapSize.x !== l.shadow) {
-      shadow.mapSize.set(l.shadow, l.shadow);
-      shadow.map?.dispose();
-      shadow.map = null;
-      this.cast = -Infinity;
-    }
+    this.grow.thin(l.leaves);
   }
 
   jolt(by: number) {
@@ -240,13 +229,12 @@ export class View {
   }
 
   private lay(game: Game) {
-    return new World(game.road, this.grow, this.stuff, this.props);
+    return new Land(game.road, game.seed);
   }
 
   /** Starts on the land for a game that isn't being played yet. */
   prepare(game: Game) {
     if (this.spare?.game !== game) this.spare = { game, world: this.lay(game) };
-    this.spare.world.update(game.s, 2);
   }
 
   show(game: Game) {
@@ -254,21 +242,21 @@ export class View {
     this.world = this.spare?.game === game ? this.spare.world : this.lay(game);
     this.spare = null;
     this.scene.add(this.world.root);
+    this.begun = false;
     for (const { group } of this.traffic.values()) group.removeFromParent();
     this.traffic.clear();
     this.puffs.clear();
     this.magic.clear();
-    this.cast = -Infinity;
     this.ended = this.slide = this.lean = this.roll = this.pitch = this.wide = this.push = this.open = this.lift = this.side = this.sway = this.swing = this.gone = this.was = 0;
   }
 
   /** Whether everything in sight has been made. */
-  draw(game: Game, dt: number, ms = 5) {
+  draw(game: Game, dt: number) {
     this.watch(dt);
     this.time += dt;
     wind.value = this.time;
     if (game.over) this.ended += dt;
-    const done = this.world!.update(game.s, game.s ? ms : Math.max(ms, 14));
+    const done = this.world!.update(game.s, !this.begun);
     this.drive(game, dt);
     this.others(game);
     this.follow(game, dt);
@@ -278,22 +266,32 @@ export class View {
     this.pivot.updateMatrixWorld();
     // The shutter's open for so long whatever the frame rate.
     this.lens.draw(dt && !this.still.matches && !game.over ? this.open / Math.max(dt, 0.004) : 0, this.still.matches ? 0 : clamp(this.wide / 34, 0, 1) * 0.42, this.pivot.matrixWorld.clone().invert());
-    this.warm.removeFromParent();
+    if (done) this.begun = true;
+    if (this.begun) this.warm.removeFromParent();
     return done;
   }
 
-  /** Drops to a cheaper level when the frames come too slowly for a while. */
+  /** Drops to cheaper levels while the frames come too slowly. If that turns out to be no help, as when a phone is
+   * saving its battery and holds everything to half speed, it goes back to looking its best. */
   private watch(dt: number) {
-    if (!this.adapt || !dt || document.hidden) return;
-    if (++this.frames < 90) return;
-    this.typical = lerp(this.typical, dt, 0.05);
-    this.slowFor = this.typical > 1 / 48 ? this.slowFor + dt : 0;
-    if (this.slowFor < 1.2 || this.level === LEVELS.length - 1) return;
-    this.level++;
+    if (!this.adapt || !dt || !this.begun || document.hidden) return;
+    this.typical = lerp(this.typical, dt, 0.06);
+    if (++this.frames < 45) return;
+    if (this.typical < 1 / 53) return void (this.slowFor = 0);
+    this.slowFor += dt;
+    if (this.slowFor < 0.35) return;
+    this.slowest ||= this.typical;
+    if (this.level < LEVELS.length - 1) this.level++;
+    else {
+      this.adapt = false;
+      if (this.typical > this.slowest * 0.88) this.level = this.best;
+    }
     this.slowFor = this.frames = 0;
     this.typical = 1 / 60;
     this.resize();
   }
+  private slowest = 0;
+  private best = 0;
 
   private drive(game: Game, dt: number) {
     const { road, s, x } = game;
@@ -458,20 +456,8 @@ export class View {
     camera.updateMatrixWorld();
     this.heavens.position.set(camera.position.x, 0, camera.position.z);
 
-    // The sun's shadows come along in whole steps, so their edges don't crawl.
-    // And only once there's enough new to cast: they lie still on the ground meanwhile.
-    const { sun, direction } = this;
-    if (Math.abs(s - this.cast) < 9) return;
-    this.cast = s;
-    this.renderer.shadowMap.needsUpdate = true;
-    const middle = world!.place(s + 50, 0);
-    const step = 192 / sun.shadow.mapSize.x;
-    const [u, w] = [new THREE.Vector3(0, 1, 0).cross(direction).normalize(), new THREE.Vector3()];
-    w.crossVectors(direction, u);
-    const [a, b] = [middle.dot(u), middle.dot(w)];
-    middle.addScaledVector(u, Math.round(a / step) * step - a).addScaledVector(w, Math.round(b / step) * step - b);
-    sun.target.position.copy(middle);
-    sun.position.copy(middle).addScaledVector(direction, 210);
+    this.sun.target.position.copy(look);
+    this.sun.position.copy(look).addScaledVector(this.direction, 100);
   }
 
   /** Leaves on the wind, all about the camera, and streaks of air past it in a boost. */

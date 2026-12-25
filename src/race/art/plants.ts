@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { Kit, MELT, paint, seeded, surface, wind } from './kit';
+import { Kit, MELT, paint, seeded, share, surface, wind } from './kit';
+
+/** Where the sun is: behind the left shoulder, high. */
+export const SUN = new THREE.Vector3(0.42, 0.74, 0.52).normalize();
+/** How much bigger each clump of leaves is, when there are fewer of them. */
+export const fewer = { value: 1 };
 
 export type Tones = readonly [dark: string, body: string, lit: string];
 export const MAPLES: readonly Tones[] = [
@@ -37,6 +42,12 @@ const bush = (random: () => number, count: number, size: number): Card[] => Arra
 
 /** Many cards as one shape, each still turning to face the camera. */
 function template(cards: Card[]) {
+  // In no order, so that leaving off the last of them thins it evenly
+  const random = seeded(3);
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [cards[i], cards[j]] = [cards[j]!, cards[i]!];
+  }
   const g = new THREE.BufferGeometry();
   const [corner, middle, facing, info, index]: number[][] = [[], [], [], [], []];
   cards.forEach(({ p, n, size, shade, spin }, i) => {
@@ -50,7 +61,7 @@ function template(cards: Card[]) {
   });
   for (const [name, list] of [['position', corner], ['middle', middle], ['facing', facing], ['info', info]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(list!, 3));
   g.setIndex(index!);
-  return g;
+  return share(g);
 }
 
 /** A maple leaf's outline, about 1 across, or just the half to the right of its spine. */
@@ -142,33 +153,37 @@ function trunk(sides: number, limbs: boolean) {
     const [p, q] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
     // The ground's colour creeps up it
     const low = (y: number) => bark.clone().lerp(foot, from[1] < 0 ? THREE.MathUtils.smoothstep(-y, -0.4, 1.2) : 0);
-    kit.add(new THREE.CylinderGeometry(b, a, p.distanceTo(q), sides, from[1] < 0 ? 3 : 1, true), (_, y) => low(y), new THREE.Matrix4().compose(p.clone().lerp(q, 0.5), new THREE.Quaternion().setFromUnitVectors(up, q.clone().sub(p).normalize()), new THREE.Vector3(1, 1, 1)));
+    kit.add(new THREE.CylinderGeometry(b, a, p.distanceTo(q), sides, from[1] < 0 && limbs ? 3 : 1, true), (_, y) => low(y), new THREE.Matrix4().compose(p.clone().lerp(q, 0.5), new THREE.Quaternion().setFromUnitVectors(up, q.clone().sub(p).normalize()), new THREE.Vector3(1, 1, 1)));
   };
-  limb([0, -1, 0], [0.15, 2.4, 0], 0.42, 0.24);
+  limb([0, -1, 0], [0.15, limbs ? 2.4 : 4.4, 0], 0.42, limbs ? 0.24 : 0.16);
   if (limbs) {
     limb([0.15, 2.3, 0], [1.6, 4.6, 0.5], 0.2, 0.09);
     limb([0.15, 2.2, 0], [-1.6, 4.7, -0.4], 0.2, 0.09);
   }
-  limb([0.15, 2.3, 0], [0.1, 5.4, -0.2], 0.22, 0.08);
+  if (limbs) limb([0.15, 2.3, 0], [0.1, 5.4, -0.2], 0.22, 0.08);
   return kit.merge();
 }
 
 export type Plant = { x: number; y: number; z: number; size: number; turn: number; tones: Tones };
 
+/** How many tufts, and leaves on the ground, there are of each kind to a stretch. */
+export const TUFTS = 380;
+export const LITTER = 160;
+
 /** Everything that grows, made once and planted many times. */
-export function nursery(sun: THREE.Vector3) {
+export function nursery() {
   const random = seeded(5);
   const crowns = {
-    near: template(maple(random, 46, 0.86)), mid: template(maple(random, 15, 1.35)), far: template(maple(random, 5, 2.2)),
-    pine: template(pine(random, 34, 1.25)), bush: template(bush(random, 26, 0.5)),
+    near: template(maple(random, 30, 1.05)), mid: template(maple(random, 10, 1.6)), far: template(maple(random, 3.4, 2.5)),
+    pine: template(pine(random, 22, 1.5)), bush: template(bush(random, 15, 0.62)),
   };
-  const foliage = new THREE.ShaderMaterial({
-    uniforms: { map: { value: clump() }, sun: { value: sun }, wind },
+  const foliage = share(new THREE.ShaderMaterial({
+    uniforms: { map: { value: clump() }, sun: { value: SUN }, wind, fewer },
     // Leaves are cut out by coverage, so their edges are soft
     alphaToCoverage: true,
     vertexShader: `
       attribute vec3 middle, facing, info; attribute vec4 plant; attribute float turn; attribute vec3 dark, body, lit;
-      uniform float wind;
+      uniform float wind, fewer;
       varying vec2 vUv; varying vec3 vDark, vBody, vLit, vFacing; varying float vShade, vPlain, far;
       void main() {
         vUv = position.xy * .5 + .5;
@@ -181,9 +196,11 @@ export function nursery(sun: THREE.Vector3) {
         far = length(p.xyz);
         // Further off, single leaves count for less than the whole
         vPlain = smoothstep(25., 150., -p.z);
-        p.xy += mat2(c, s, -s, c) * position.xy * info.x * plant.w;
-        vDark = dark; vBody = body; vLit = lit; vShade = info.y;
         vFacing = (viewMatrix * vec4(spin * facing, 0.)).xyz;
+        // Leaves on the far side of the tree are behind the rest, and aren't drawn
+        float seen = smoothstep(-.5, -.12, dot(normalize(vFacing), -normalize(p.xyz)));
+        p.xy += mat2(c, s, -s, c) * position.xy * info.x * plant.w * seen * fewer;
+        vDark = dark; vBody = body; vLit = lit; vShade = info.y;
         gl_Position = projectionMatrix * p;
       }`,
     fragmentShader: `
@@ -204,19 +221,16 @@ export function nursery(sun: THREE.Vector3) {
         gl_FragColor = vec4(color, cover);
         #include <colorspace_fragment>
       }`,
-  });
+  }));
   const c = new THREE.Color();
   const wood = surface({ brush: 0.2 });
-  const blob = new Kit();
-  for (const [x, y, z, r] of MASSES) blob.add(new THREE.IcosahedronGeometry(r * 0.9, 1), '#fff', new THREE.Matrix4().setPosition(x, y, z));
-  const shade = { shape: blob.merge(), material: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }) };
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const instanced = (shape: THREE.BufferGeometry, material: THREE.Material, list: Plant[]) => {
     const mesh = new THREE.InstancedMesh(shape, material, list.length);
     list.forEach((t, i) => mesh.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.turn), new THREE.Vector3(t.size, t.size, t.size))));
     return mesh;
   };
-  const trunks = { near: trunk(7, true), far: trunk(4, false) };
+  const trunks = { near: share(trunk(6, true)), far: share(trunk(3, false)) };
 
   return {
     crown(kind: keyof typeof crowns, list: Plant[]) {
@@ -234,25 +248,19 @@ export function nursery(sun: THREE.Vector3) {
       g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
       g.boundingSphere.radius += 12;
       const mesh = new THREE.Mesh(g, foliage);
-      // The shapes are everyone's, so they outlive this
-      mesh.userData.free = () => {
-        for (const name of ['position', 'middle', 'facing', 'info']) g.deleteAttribute(name);
-        g.setIndex(null);
-        g.dispose();
-      };
+      mesh.userData.template = shape;
       return mesh;
     },
     trunks: (kind: keyof typeof trunks, list: Plant[]) => instanced(trunks[kind], wood, list),
-    /** Unseen round masses, to cast the crowns' shadows. */
-    shadows(list: Plant[]) {
-      const mesh = instanced(shade.shape, shade.material, list);
-      mesh.castShadow = true;
-      return mesh;
+    /** Draws only this share of every tree's leaves. */
+    thin(share: number) {
+      for (const g of Object.values(crowns)) g.setDrawRange(0, Math.ceil((g.index!.count / 6) * share) * 6);
+      fewer.value = share ** -0.4;
     },
-    tufts: [tuft(random, 8, 3), tuft(random, 7, 2)],
-    grass: surface({ soft: true, brush: 0.1, thin: 520 }),
-    leaves: [curled(0.35, 0.12), curled(0.6, -0.15), curled(0.15, 0.3)],
-    litter: surface({ vertex: false, double: true, brush: 0, thin: 210 }),
+    tufts: [tuft(random, 6, 2), tuft(random, 5, 2)].map(share),
+    grass: surface({ soft: true, brush: 0.1, thin: TUFTS }),
+    leaves: [curled(0.35, 0.12), curled(0.6, -0.15), curled(0.15, 0.3)].map(share),
+    litter: surface({ vertex: false, double: true, brush: 0, thin: LITTER }),
   };
 }
 export type Nursery = ReturnType<typeof nursery>;

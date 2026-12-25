@@ -16,7 +16,6 @@ export function props() {
     const g = kit.merge();
     return () => {
       const mesh = new THREE.Mesh(g, material);
-      mesh.castShadow = mesh.receiveShadow = material === solid;
       return mesh;
     };
   };
@@ -70,13 +69,12 @@ export function props() {
     g.lineTo(66, 22);
     g.stroke();
   }, 128, 128);
-  const pole = make((k) => void k.add(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), '#d9d4cc', at(0, 1.3, 0)));
+  const pole = make((k) => void k.add(new THREE.CylinderGeometry(0.06, 0.06, 3, 6), '#d9d4cc', at(0, 1.1, 0)));
   const sign = (material: THREE.Material, flip: boolean, y = 1.9) => {
     const group = new THREE.Group();
     const board = new THREE.Mesh(arrow, material);
     board.position.set(0, y, 0.08);
     if (flip) board.rotation.z = Math.PI;
-    board.castShadow = true;
     group.add(pole(), board);
     return group;
   };
@@ -145,7 +143,6 @@ export function props() {
     g.setIndex(index);
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, pit);
-    mesh.receiveShadow = true;
     return mesh;
   }
   const pit = surface({ brush: 0.2, double: true });
@@ -207,7 +204,6 @@ export function props() {
     const pick = Math.floor(Math.abs(Math.sin(v.meet * 7.3)) * 1000);
     const truck = v.height > 2;
     const body = (truck ? lorries[pick % lorries.length]! : small[pick % small.length]!)();
-    body.castShadow = false;
     group.add(body);
     const signals = [-1, 1].map((s) => {
       const one = new THREE.Group();
@@ -222,6 +218,6 @@ export function props() {
     return { group, signals: signals as [THREE.Group, THREE.Group] };
   }
 
-  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.5), narrow: (side: number) => { const s = sign(merge, false, 2.1); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, crater, vehicle };
+  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, crater, vehicle };
 }
 export type Props = ReturnType<typeof props>;
