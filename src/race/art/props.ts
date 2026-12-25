@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { TUNING, type Vehicle } from '../game';
+import { at, clamp, Kit, noise, paint, surface } from './kit';
+
+const paper = (draw: (c: CanvasRenderingContext2D, w: number, h: number) => void, w: number, h: number) => surface({ vertex: false, brush: 0, double: true, map: paint([w, h], draw) });
+const VERMILION = '#d8452b';
+
+/** Things that stand on and beside the road. Each faces -z, the way the road goes, and is made once. */
+export function props() {
+  const solid = surface({ brush: 0.1 });
+  const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const make = (build: (kit: Kit) => void, material: THREE.Material = solid) => {
+    const kit = new Kit();
+    build(kit);
+    const g = kit.merge();
+    return () => {
+      const mesh = new THREE.Mesh(g, material);
+      mesh.castShadow = mesh.receiveShadow = material === solid;
+      return mesh;
+    };
+  };
+  const round = (kit: Kit, w: number, h: number, d: number, r: number, x: number, y: number, z: number, color: string) => kit.add(new RoundedBoxGeometry(w, h, d, 2, r), color, at(x, y, z));
+
+  const { length, height, width } = TUNING.ramp;
+  const slope = Math.atan(height / length);
+  /** A timber ramp. */
+  const ramp = make((k) => {
+    const deck = Math.hypot(length, height);
+    const tilt = new THREE.Matrix4().makeRotationX(slope).setPosition(0, height / 2, -length / 2);
+    const planks = 13;
+    for (let i = 0; i < planks; i++) k.add(new THREE.BoxGeometry(width, 0.12, deck / planks - 0.05), i % 2 ? '#b98250' : '#a87344', tilt.clone().multiply(at(0, -0.06, deck / 2 - ((i + 0.5) * deck) / planks)));
+    for (const s of [-1, 1]) {
+      k.add(new THREE.BoxGeometry(0.16, 0.2, deck), VERMILION, tilt.clone().multiply(at(s * (width / 2), 0, 0)));
+      for (const f of [0.35, 0.65, 0.97]) k.box(0.2, height * f, 0.2, s * (width / 2 - 0.15), (height * f) / 2, -length * f, '#7d5233');
+    }
+    // Which way to go
+    for (const z of [0.24, -0.02, -0.28]) for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(1.15, 0.05, 0.36), '#fff3d8', tilt.clone().multiply(at(s * 0.46, 0.02, z * deck, s * -0.62)));
+  });
+  const arrow = new THREE.PlaneGeometry(1.5, 1.5);
+  const chevron = (blind: boolean) => paper((g, w, h) => {
+    g.fillStyle = blind ? '#d8402f' : '#f3bd3a';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = blind ? '#fff8ea' : '#23252c';
+    g.lineWidth = 26;
+    g.lineJoin = 'miter';
+    for (const x of [40, 82]) {
+      g.beginPath();
+      g.moveTo(x - 20, 14);
+      g.lineTo(x + 18, h / 2);
+      g.lineTo(x - 20, h - 14);
+      g.stroke();
+    }
+  }, 128, 128);
+  const boards = [chevron(false), chevron(true)];
+  const merge = paper((g, w, h) => {
+    g.fillStyle = '#f3bd3a';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#23252c';
+    g.lineWidth = 8;
+    g.strokeRect(8, 8, w - 16, h - 16);
+    g.lineWidth = 12;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(42, 108);
+    g.lineTo(42, 22);
+    g.moveTo(94, 108);
+    g.lineTo(94, 78);
+    g.lineTo(66, 48);
+    g.lineTo(66, 22);
+    g.stroke();
+  }, 128, 128);
+  const pole = make((k) => void k.add(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), '#d9d4cc', at(0, 1.3, 0)));
+  const sign = (material: THREE.Material, flip: boolean, y = 1.9) => {
+    const group = new THREE.Group();
+    const board = new THREE.Mesh(arrow, material);
+    board.position.set(0, y, 0.08);
+    if (flip) board.rotation.z = Math.PI;
+    board.castShadow = true;
+    group.add(pole(), board);
+    return group;
+  };
+
+  /** The round orange mirrors at blind bends. */
+  const mirror = make((k) => {
+    k.add(new THREE.CylinderGeometry(0.08, 0.08, 3.4, 8), '#e2702a', at(0, 1.7, 0));
+    k.add(new THREE.CylinderGeometry(0.75, 0.75, 0.12, 24).rotateX(Math.PI / 2), '#e2702a', at(0, 3.1, 0.1));
+    k.add(new THREE.SphereGeometry(1.3, 20, 8, 0, 7, 0, 0.52).rotateX(Math.PI / 2), (_, y) => new THREE.Color('#5f8f6a').lerp(new THREE.Color('#cfe9f8'), clamp(y + 0.5, 0, 1)), at(0, 3.1, -0.93));
+  });
+  const cone = make((k) => {
+    k.box(0.5, 0.06, 0.5, 0, 0.03, 0, '#c9512a');
+    k.add(new THREE.CylinderGeometry(0.05, 0.2, 0.8, 10, 4), (_, y) => new THREE.Color(Math.abs(y) < 0.18 ? '#fff6ea' : '#ea6a2c'), at(0, 0.44, 0));
+  });
+  /** Yellow and black, before a hole. */
+  const barrier = make((k) => {
+    for (const s of [-1, 1]) k.box(0.1, 0.95, 0.4, s * 0.75, 0.47, 0, '#d9d4cc');
+    for (let i = 0; i < 8; i++) for (const y of [0.55, 0.9]) k.box(0.235, 0.2, 0.08, -0.82 + i * 0.235, y, 0.1, (i + (y > 0.6 ? 1 : 0)) % 2 ? '#23252c' : '#f3bd3a');
+  });
+
+  /** A fallen trunk across the road, `wide` long, its roots at the right or left end. */
+  function log(wide: number, roots: number, seed: number) {
+    const kit = new Kit();
+    const bark = (x: number, y: number, z: number) => new THREE.Color('#6f4c38').lerp(new THREE.Color(y > 0.15 ? '#7f8a45' : '#4d352b'), noise(x * 1.4 + seed, y * 3 + z * 2) * (y > 0.15 ? 0.75 : 0.6));
+    const body = new THREE.CylinderGeometry(0.4, 0.54, wide, 12, 10).rotateZ(roots * Math.PI / 2);
+    const p = body.attributes.position!;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (0.9 + noise(p.getX(i) * 2 + seed, i % 13) * 0.2) + Math.sin(p.getX(i) * 0.9 + seed) * 0.06);
+    body.computeVertexNormals();
+    kit.add(body, bark, at(0, 0.5, 0));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      kit.add(new THREE.CylinderGeometry(0.03, 0.15, 0.95, 5).translate(0, 0.45, 0), '#5b4030', new THREE.Matrix4().makeRotationX(a).setPosition(roots * (wide / 2 - 0.1), 0.55, 0));
+    }
+    for (const [x, turn, long] of [[-0.25, 0.7, 1.3], [0.1, -0.9, 1.1], [-0.05, 0.25, 0.9]] as const) kit.add(new THREE.CylinderGeometry(0.04, 0.12, long, 6).translate(0, long / 2, 0), '#6f4c38', new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn, 0, -roots * 0.7)).setPosition(-roots * wide * (0.2 - x), 0.75, 0));
+    return kit.mesh(solid);
+  }
+
+  /** Where the road has fallen away, `wide` by `long`: a broken lip, then the drop. */
+  function crater(wide: number, long: number, seed: number) {
+    const position: number[] = [], color: number[] = [], index: number[] = [];
+    const [across, along] = [Math.ceil(wide / 0.7), Math.ceil(long / 0.7)];
+    const rim: [number, number, number, number][] = [];
+    for (let i = 0; i < across; i++) rim.push([-wide / 2 + (i / across) * wide, long / 2, 0, 1]);
+    for (let i = 0; i < along; i++) rim.push([wide / 2, long / 2 - (i / along) * long, 1, 0]);
+    for (let i = 0; i < across; i++) rim.push([wide / 2 - (i / across) * wide, -long / 2, 0, -1]);
+    for (let i = 0; i < along; i++) rim.push([-wide / 2, -long / 2 + (i / along) * long, -1, 0]);
+    const c = new THREE.Color();
+    const rings = [[0.95, 0.055, '#6f7288'], [0.35, 0.09, '#8b8894'], [-0.05, 0.07, '#a29b98'], [-0.12, -0.3, '#5a4a44'], [-0.35, -0.55, '#8a6242'], [-0.8, -1.7, '#5d3f30'], [-1.3, -3.6, '#2d2226']] as const;
+    rings.forEach(([out, y, tone], k) => rim.forEach(([x, z, nx, nz], i) => {
+      const j = (noise(i * 0.9 + seed, k * 0.4) - 0.5) * (k < 1 ? 0.7 : 0.75);
+      position.push(x + nx * (out + j), y + (k > 3 ? j * 0.7 : 0), z + nz * (out + j));
+      c.set(tone).multiplyScalar(0.88 + noise(i * 1.7, k + seed) * 0.24).toArray(color, color.length);
+    }));
+    const n = rim.length;
+    for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < n; i++) {
+      const [a, b] = [k * n + i, k * n + ((i + 1) % n)];
+      index.push(a, a + n, b, b, a + n, b + n);
+    }
+    const floor = position.length / 3;
+    position.push(0, -4.2, 0);
+    color.push(0.02, 0.015, 0.025);
+    for (let i = 0; i < n; i++) index.push((rings.length - 1) * n + i, floor, (rings.length - 1) * n + ((i + 1) % n));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, pit);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+  const pit = surface({ brush: 0.2, double: true });
+
+  // Traffic: little boxy cars, vans and lorries
+  const paints = ['#f4ede0', '#e8b84a', '#8fc3d8', '#e9e6e2', '#a9cbb0', '#d9d3c8', '#e58f7a'];
+  const wheels = (k: Kit, half: number, axles: number[], r: number) => {
+    for (const z of axles) for (const s of [-1, 1]) {
+      k.add(new THREE.CylinderGeometry(r, r, 0.24, 14).rotateZ(Math.PI / 2), '#24262c', at(s * (half - 0.1), r, z));
+      k.add(new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.26, 10).rotateZ(Math.PI / 2), '#b9bdc0', at(s * (half - 0.1), r, z));
+    }
+  };
+  const ends = (k: Kit, half: number, tail: number, y: number) => {
+    for (const s of [-1, 1]) {
+      round(k, 0.2, 0.24, 0.08, 0.03, s * (half - 0.36), y, tail, '#e23a32');
+      round(k, 0.22, 0.24, 0.14, 0.03, s * (half - 0.13), y, tail - 0.03, '#a8621c');
+    }
+    k.box(0.5, 0.2, 0.05, 0, y - 0.22, tail + 0.02, '#f3efdf');
+  };
+  const small = paints.flatMap((color) => [
+    make((k) => {
+      round(k, 1.7, 0.66, 4.1, 0.16, 0, 0.66, 0, color);
+      round(k, 1.52, 0.6, 2.5, 0.14, 0, 1.17, 0.35, '#26343f');
+      round(k, 1.44, 0.1, 2.1, 0.05, 0, 1.47, 0.4, color);
+      ends(k, 0.85, 2.05, 0.8);
+      wheels(k, 0.85, [-1.28, 1.28], 0.34);
+    }),
+    make((k) => {
+      round(k, 1.66, 1.3, 3.9, 0.17, 0, 1.0, 0.05, color);
+      round(k, 1.7, 0.46, 3.3, 0.06, 0, 1.3, 0.15, '#26343f');
+      round(k, 1.4, 0.46, 3.96, 0.06, 0, 1.3, 0.05, '#26343f');
+      ends(k, 0.83, 2.01, 0.8);
+      wheels(k, 0.83, [-1.25, 1.25], 0.33);
+    }),
+  ]);
+  const lorries = ['#f2efe8', '#d9583c', '#4f8aa8'].map((color) => make((k) => {
+    round(k, 2.26, 2.95, 6.7, 0.09, 0, 2.25, 1.12, '#f5f1e8');
+    k.box(2.29, 0.5, 6.5, 0, 1.7, 1.12, color).box(2.29, 0.12, 6.5, 0, 2.2, 1.12, '#e8b84a');
+    for (const s of [-1, 1]) k.box(0.04, 2.6, 0.05, s * 0.03, 2.25, 4.48, '#8f8f92');
+    round(k, 2.1, 2.1, 1.9, 0.14, 0, 1.6, -3.4, color);
+    round(k, 1.9, 0.8, 1.94, 0.08, 0, 2.0, -3.42, '#26343f');
+    k.box(2.1, 0.3, 8.6, 0, 0.62, 0, '#3a3c44');
+    ends(k, 1.1, 4.5, 0.86);
+    wheels(k, 1.1, [-3.3, 1.9, 3.2], 0.46);
+  }));
+  const lamp = make((k) => round(k, 0.27, 0.29, 0.18, 0.04, 0, 0, 0, '#ffb02e'), lit);
+  const glow = new THREE.SpriteMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    map: paint(128, (g, w) => {
+      const f = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+      for (const [at, color] of [[0, '#fff2c8'], [0.12, '#ffc04a'], [0.3, '#ff8a10a0'], [0.6, '#ff6a0030'], [1, '#ff600000']] as const) f.addColorStop(at, color);
+      g.fillStyle = f;
+      g.fillRect(0, 0, w, w);
+    }),
+  });
+  /** One of the other cars, and its indicators, left and right. */
+  function vehicle(v: Vehicle) {
+    const group = new THREE.Group();
+    const pick = Math.floor(Math.abs(Math.sin(v.meet * 7.3)) * 1000);
+    const truck = v.height > 2;
+    const body = (truck ? lorries[pick % lorries.length]! : small[pick % small.length]!)();
+    body.castShadow = false;
+    group.add(body);
+    const signals = [-1, 1].map((s) => {
+      const one = new THREE.Group();
+      one.position.set(s * ((truck ? 1.1 : 0.84) - 0.13), truck ? 0.86 : 0.8, truck ? 4.48 : 2.0);
+      const shine = new THREE.Sprite(glow);
+      shine.position.z = 0.2;
+      one.add(lamp(), shine);
+      one.visible = false;
+      group.add(one);
+      return one;
+    });
+    return { group, signals: signals as [THREE.Group, THREE.Group] };
+  }
+
+  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.5), narrow: (side: number) => { const s = sign(merge, false, 2.1); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, crater, vehicle };
+}
+export type Props = ReturnType<typeof props>;

@@ -1,0 +1,164 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export function seeded(a: number) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const hash = (x: number, y: number) => {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+/** Smooth noise, 0 to 1. */
+export function noise(x: number, y: number) {
+  const [i, j] = [Math.floor(x), Math.floor(y)];
+  const [f, g] = [x - i, y - j];
+  const [u, v] = [f * f * (3 - 2 * f), g * g * (3 - 2 * g)];
+  return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+}
+export function fbm(x: number, y: number, octaves = 4) {
+  let [sum, size, total] = [0, 1, 0];
+  for (let i = 0; i < octaves; i++, size /= 2, x = x * 2 + 17.3, y = y * 2 + 9.1) {
+    sum += noise(x, y) * size;
+    total += size;
+  }
+  return sum / total;
+}
+export const clamp = THREE.MathUtils.clamp;
+export const smooth = THREE.MathUtils.smoothstep;
+export const lerp = THREE.MathUtils.lerp;
+
+/** Gathers shapes of many colours into one mesh. */
+export class Kit {
+  private parts: THREE.BufferGeometry[] = [];
+
+  add(shape: THREE.BufferGeometry, color: string | ((x: number, y: number, z: number, i: number) => THREE.Color), place?: THREE.Matrix4) {
+    const g = shape.index ? shape.toNonIndexed() : shape.clone();
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal'].includes(name)) g.deleteAttribute(name);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const p = g.attributes.position!;
+    const colors = new Float32Array(p.count * 3);
+    const flat = typeof color === 'string' ? new THREE.Color(color) : null;
+    for (let i = 0; i < p.count; i++) (flat ?? (color as (x: number, y: number, z: number, i: number) => THREE.Color)(p.getX(i), p.getY(i), p.getZ(i), i)).toArray(colors, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    if (place) g.applyMatrix4(place);
+    this.parts.push(g);
+    return this;
+  }
+
+  box(w: number, h: number, d: number, x: number, y: number, z: number, color: string, turn = 0) {
+    return this.add(new THREE.BoxGeometry(w, h, d), color, at(x, y, z, turn));
+  }
+
+  merge() {
+    return mergeGeometries(this.parts)!;
+  }
+
+  mesh(material: THREE.Material) {
+    const mesh = new THREE.Mesh(this.merge(), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  }
+}
+
+export const at = (x: number, y: number, z: number, turn = 0, scale = 1) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3(scale, scale, scale));
+
+export function paint(size: number | [number, number], draw: (c: CanvasRenderingContext2D, w: number, h: number) => void) {
+  const [w, h] = typeof size === 'number' ? [size, size] : size;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  draw(canvas.getContext('2d')!, w, h);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+const NOISE = `
+float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float n3(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);
+ return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
+ mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
+
+/** Standing surfaces: a few soft steps of light, with brushwork in the colour. `soft` lights both faces alike, by
+ * their given normals, so that grass takes the light of the ground it stands on. */
+export function surface(options: Parameters<typeof make>[0] = {}) {
+  const material = make(options, false);
+  // The same, but melting into what's behind it far off. Only for what is: it costs more.
+  material.userData.far = make(options, true);
+  return material;
+}
+
+/** Metres from the eye at which small things have shrunk away, the last of them and the first. */
+export const THIN = [40, 190] as const;
+/** Metres from the eye over which shadows fade. */
+export const DUSK = [62, 125] as const;
+/** Metres from the eye over which the land melts away. */
+export const FADE = [285, 365] as const;
+export const MELT = `if (smoothstep(${FADE[0]}., ${FADE[1]}., far) > fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) * .98 + .01) discard;`;
+
+function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; soft?: boolean; vertex?: boolean; color?: string; /** how many there are to a stretch: the later ones shrink away nearer */ thin?: number }, melts: boolean) {
+  const { map = null, brush = 0.22, double = false, soft = false, vertex = true, color = '#fff', thin = 0 } = options;
+  const shared = { map, vertexColors: vertex, color, side: double || soft ? THREE.DoubleSide : THREE.FrontSide };
+  const material = new THREE.MeshToonMaterial({ ...shared, gradientMap: ramp() });
+  material.onBeforeCompile = (s) => {
+    if (soft) {
+      s.uniforms.wind = wind;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wind;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed.xz += sin(wind * 2.2 + instanceMatrix[3].x * .4 + instanceMatrix[3].z * .3) * vec2(.1, .06) * max(position.y, 0.);`);
+    }
+    if (thin) s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float lim = mix(${THIN[1]}., ${THIN[0]}., sqrt(float(gl_InstanceID) / ${thin}.));
+      transformed *= smoothstep(lim, lim * .72, -(modelViewMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).z);`);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBrush;').replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+      vec4 brushAt = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+      brushAt = instanceMatrix * brushAt;
+      #endif
+      vBrush = (modelMatrix * brushAt).xyz;`,
+    );
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBrush;${NOISE}`).replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      float strokes = n3(vBrush * vec3(1.1, 2.6, 1.1)) * .6 + n3(vBrush * vec3(4., 7., 4.)) * .4;
+      float wash = n3(vBrush * .16);
+      diffuseColor.rgb *= 1.0 + ${brush.toFixed(2)} * (strokes - .5) * 2.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 1.0, .84), wash * .6);`,
+    );
+    // Shadows come up gradually with nearness, well inside where they're cast
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', `float dusk = 1. - smoothstep(${DUSK[0]}., ${DUSK[1]}., length(vViewPosition));\n${THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow.shadowIntensity', 'directionalLightShadow.shadowIntensity * dusk')}`);
+    if (melts) s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `float far = length(vViewPosition); ${MELT}`);
+    if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+  };
+  material.customProgramCacheKey = () => `${brush}${soft}${melts}${thin}`;
+  return material;
+}
+
+/** Seconds, for whatever sways. */
+export const wind = { value: 0 };
+
+let steps: THREE.DataTexture | null = null;
+function ramp() {
+  if (steps) return steps;
+  const n = 64;
+  const data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    // Dark side, a broad soft edge, then light with a slightly brighter top
+    const v = 0.1 + 0.62 * smooth(t, 0.42, 0.68) + 0.28 * smooth(t, 0.66, 0.98);
+    data.set([v * 255, v * 255, v * 255, 255], i * 4);
+  }
+  steps = new THREE.DataTexture(data, n, 1);
+  steps.minFilter = steps.magFilter = THREE.LinearFilter;
+  steps.needsUpdate = true;
+  return steps;
+}

@@ -12,10 +12,12 @@
     "deploy": "npm run build && gh-pages --dist dist --nojekyll --message \"Deploy\""
   },
   "dependencies": {
-    "astro": "^7.5.3"
+    "astro": "^7.5.3",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@types/three": "^0.188.0",
     "fontkit": "^3.1.1",
     "gh-pages": "^6.3.0",
     "subset-font": "^2.10.0",

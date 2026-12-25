@@ -1,0 +1,101 @@
+import { Game, LIMIT, type Controls, type Event } from './game';
+import { listen } from './input';
+import { View } from './art/view';
+
+const find = <E extends HTMLElement>(name: string) => document.querySelector<E>(`[data-${name}]`)!;
+const canvas = find<HTMLCanvasElement>('road');
+const [score, best] = [find('score'), find('best')];
+const view = new View(canvas, matchMedia('(prefers-reduced-motion: reduce)'));
+
+const KEY = 'race.best.seconds';
+let record = 0;
+try {
+  record = Number(localStorage.getItem(KEY)) || 0;
+} catch {} // private windows may refuse
+
+const controls: Controls = { left: false, right: false, thumb: false };
+let game = new Game(controls);
+/** The next run's road, made in spare moments so that going again is instant. */
+let next: Game | null = null;
+view.show(game);
+let state: 'ready' | 'driving' | 'paused' | 'over' = 'ready';
+let since = 0; // when the run ended
+let laid = false;
+
+/** Seconds, to a tenth. */
+const seconds = (t: number) => (Math.floor(t * 10) / 10).toFixed(1);
+const write = (el: HTMLElement, text: string) => {
+  if (el.textContent !== text) el.textContent = text;
+};
+
+const JOLTS: Partial<Record<Event['type'], number>> = { tier: 0.3, ramp: 0.4, flip: 0.9, land: 0.5, bump: 0.8, scrape: 0.6, crash: 1.2 };
+function hear(e: Event) {
+  view.jolt(e.type === 'boost' ? 0.3 + e.tier * 0.2 : (JOLTS[e.type] ?? 0));
+  if (e.type === 'crash') end();
+}
+
+function end() {
+  state = 'over';
+  since = performance.now();
+  document.body.dataset.state = state;
+  if (game.time <= record) return;
+  record = game.time;
+  score.dataset.record = '';
+  try {
+    localStorage.setItem(KEY, record.toFixed(2));
+  } catch {}
+}
+
+/** Starts or carries on, if that's what a press would do now. It counts as steering too. */
+function press() {
+  if (state === 'driving' || !laid) return;
+  if (state === 'over') {
+    // Not so soon that a last-moment move skips the crash
+    if (performance.now() - since < 500) return;
+    game = next ?? new Game(controls);
+    next = null;
+    view.show(game);
+  }
+  state = 'driving';
+  document.body.dataset.state = state;
+  delete score.dataset.record;
+}
+
+listen(canvas, controls, {
+  press,
+  touch: () => game.touch(),
+  drag: (pixels) => {
+    if (state !== 'driving') return;
+    // Edge to edge in half the screen's width, or a comfortable sweep of the thumb
+    game.drag((pixels * 2 * LIMIT) / Math.min(Math.max(canvas.clientWidth * 0.5, 160), 300));
+  },
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || state !== 'driving') return;
+  state = 'paused';
+  document.body.dataset.state = state;
+});
+
+addEventListener('resize', () => view.resize());
+
+let last = performance.now();
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (state === 'driving') {
+    const steps = Math.ceil(dt * 120);
+    for (let i = 0; i < steps; i++) game.step(dt / steps);
+    for (const e of game.events.splice(0)) hear(e);
+  }
+  const idle = view.draw(game, state === 'paused' ? 0 : dt);
+  if (idle && !laid) {
+    laid = true;
+    canvas.dataset.laid = '';
+  }
+  if (idle) view.prepare((next ??= new Game(controls)));
+  write(score, seconds(game.time));
+  write(best, record ? seconds(record) : '');
+}
+requestAnimationFrame(frame);

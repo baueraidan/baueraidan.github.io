@@ -1,0 +1,85 @@
+---
+/** Not published while its name starts with an underscore: take that off to use it. A still of the racing game's world, for working on its look: ?seed=1&s=300, act=drift|boost|super|flip, or run=1 to drive on by itself, unhurt, timing its frames */
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Race Art • Aidan Bauer</title>
+    <meta name="robots" content="noindex" />
+  </head>
+  <body>
+    <canvas></canvas>
+    <script>
+      import { seeded } from '../race/art/kit';
+      import { View } from '../race/art/view';
+      import { Game } from '../race/game';
+
+      const ask = new URLSearchParams(location.search);
+      const number = (name: string, or: number) => Number(ask.get(name) ?? or);
+      const act = ask.get('act');
+      const game = new Game({ left: false, right: false, thumb: false }, seeded(number('seed', 1)));
+      const to = number('s', 60);
+      // Near something: the nth of its kind
+      const near = ask.get('near') as 'corners' | 'ramps' | 'blocks' | 'narrows' | null;
+      for (let s = 0; s < 6000; s += 100) game.road.extend(-40, s);
+      const thing = near && (game.road[near][number('n', 0)] as { s?: number; start?: number });
+      game.s = thing ? (thing.s ?? thing.start!) + number('by', -30) : to;
+      game.speed = 50;
+      game.x = number('x', 0);
+      if (act === 'drift') {
+        game.drifting = game.road.corners.find((c) => c.end > game.s)!;
+        game.charge = 2;
+      }
+      if (act === 'boost' || act === 'super' || act === 'flip') [game.boost, game.boostLevel, game.boostTier] = [2, 1, act === 'boost' ? 2 : 4];
+      if (act === 'flip') [game.flip, game.flight, game.y] = [true, number('f', 0.4), 3.2];
+      const view = new View(document.querySelector('canvas')!, { matches: false }, { keep: true, level: 0 });
+      view.show(game);
+      Object.assign(window, { view, game });
+      if (ask.has('run')) {
+        const times: number[] = [], work: number[] = [];
+        let last = 0;
+        const bumps: string[] = [];
+        const go = (now: number) => {
+          requestAnimationFrame(go);
+          const dt = Math.min((now - last) / 1000, 0.05);
+          if (last) times.push(now - last);
+          last = now;
+          const a = performance.now();
+          for (let i = 0; i < 2; i++) game.step(dt / 2);
+          game.over = game.fell = false;
+          game.boost = ask.get('run') === '2' && Math.floor(now / 3000) % 2 ? 1 : game.boost;
+          view.draw(game, dt);
+          const took = performance.now() - a;
+          work.push(took);
+          if (took > 14) bumps.push(took.toFixed(0));
+          const mean = (l: number[]) => (l.slice(-300).reduce((x, y) => x + y, 0) / Math.min(l.length, 300)).toFixed(1);
+          const worst = (l: number[]) => l.slice(-300).sort((x, y) => y - x)[3]?.toFixed(1);
+          const { calls, triangles } = view.renderer.info.render;
+          const { geometries, textures } = view.renderer.info.memory;
+          (window as unknown as { stats: unknown }).stats = { frame: mean(times), slow: worst(times), work: mean(work), workSlow: worst(work), calls, triangles, geometries, textures, s: game.s, bumps: bumps.slice(-20), level: (view as unknown as { level: number }).level };
+        };
+        requestAnimationFrame(go);
+      } else {
+      const began = performance.now();
+      const at = game.s;
+      while (!view.draw(game, 1 / 60, 1e6));
+      const took = performance.now() - began;
+      for (let i = 60; i >= 0; i--) {
+        game.s = at - i * 0.8;
+        view.draw(game, 1 / 60, 1e6);
+      }
+      const { calls, triangles } = view.renderer.info.render;
+      document.title = `${calls} calls, ${triangles} triangles`;
+      console.log(document.title, `made in ${took.toFixed(0)} ms`);
+      }
+    </script>
+  </body>
+</html>
+
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #a9cdf2; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
