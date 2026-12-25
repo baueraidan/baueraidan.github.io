@@ -11,7 +11,15 @@ import ts from 'typescript';
 import { zones } from '../data/zones';
 import source from '../scripts/sunset.ts?raw';
 
-const { outputText } = ts.transpileModule(source, {
+interface Props {
+  /** With a 404 in among the clouds. */
+  lost?: boolean;
+}
+const { lost = false } = Astro.props;
+// Settled here rather than by the shader's compiler, so no page carries parts it doesn't use.
+const chosen = source.replaceAll(/#ifdef LOST\n([^]*?)(?:#else\n([^]*?))?#endif\n/g, (_, yes, no = '') => (lost ? yes : no));
+
+const { outputText } = ts.transpileModule(chosen, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: true },
 });
 // The shaders are text, so their comments and indents have to be taken out here.

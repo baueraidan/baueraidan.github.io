@@ -9,6 +9,7 @@ Astro, static output, no UI framework.
 | To change | Edit |
 | --- | --- |
 | Projects, dates, copy | `src/data/projects.ts` |
+| The sky, and the 404 in it | `src/scripts/sunset.ts` |
 | Colors, spacing, grid | `src/styles/global.css` |
 | Wordmark shape / motion | `src/lib/wordmark.ts` / `src/components/Wordmark.astro` |
 | Projects' screens / their size | `src/screens/` / `src/components/Phone.astro` |

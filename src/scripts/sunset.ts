@@ -1,4 +1,6 @@
 /** Paints the hero: a swirling sky, ordered-dithered, at the visitor's own time of day.
+ * The 404 page has the same sky with its numerals in it: the shader's LOST parts, which
+ * Sunset.astro leaves out everywhere else.
  * Inlined into the HTML by Sunset.astro so that it draws before the first paint:
  * no imports, and only types that can simply be erased. */
 
@@ -142,6 +144,87 @@ float lit(vec2 m, float phase) {
   return (phase < 0.5 ? m.x : -m.x) > limb ? 1.0 : 0.0;
 }
 
+#ifdef LOST
+// The 404. Its shapes are in cap heights from the middle of the 0, y down.
+float edge(vec2 p, vec2 a, vec2 b, inout float inside) {
+  vec2 e = b - a, w = p - a;
+  vec2 v = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+  bvec3 c = bvec3(p.y >= a.y, p.y < b.y, e.x * w.y > e.y * w.x);
+  if (all(c) || all(not(c))) inside = -inside;
+  return dot(v, v);
+}
+// Google Sans Flex Bold's 4: its outline, then the triangle inside it.
+float four(vec2 p) {
+  float s = 1.0, d;
+  d = edge(p, vec2(0.479, 0.5), vec2(0.701, 0.5), s);
+  d = min(d, edge(p, vec2(0.701, 0.5), vec2(0.701, 0.319), s));
+  d = min(d, edge(p, vec2(0.701, 0.319), vec2(0.807, 0.319), s));
+  d = min(d, edge(p, vec2(0.807, 0.319), vec2(0.807, 0.128), s));
+  d = min(d, edge(p, vec2(0.807, 0.128), vec2(0.701, 0.128), s));
+  d = min(d, edge(p, vec2(0.701, 0.128), vec2(0.701, -0.5), s));
+  d = min(d, edge(p, vec2(0.701, -0.5), vec2(0.469, -0.5), s));
+  d = min(d, edge(p, vec2(0.469, -0.5), vec2(0.042, 0.147), s));
+  d = min(d, edge(p, vec2(0.042, 0.147), vec2(0.042, 0.319), s));
+  d = min(d, edge(p, vec2(0.042, 0.319), vec2(0.479, 0.319), s));
+  d = min(d, edge(p, vec2(0.479, 0.319), vec2(0.479, 0.5), s));
+  d = min(d, edge(p, vec2(0.248, 0.130), vec2(0.498, 0.130), s));
+  d = min(d, edge(p, vec2(0.498, 0.130), vec2(0.498, -0.249), s));
+  d = min(d, edge(p, vec2(0.498, -0.249), vec2(0.248, 0.130), s));
+  return s * sqrt(d);
+}
+// Distance to a slightly squared-off oval, near enough.
+float oval(vec2 p, vec2 r, float n) {
+  vec2 u = max(abs(p) / r, 0.001);
+  float k = pow(pow(u.x, n) + pow(u.y, n), 1.0 / n);
+  vec2 slope = pow(u / k, vec2(n - 1.0)) / r;
+  return (k - 1.0) / length(slope);
+}
+float numerals(vec2 q) {
+  float zero = max(oval(q, vec2(0.404, 0.5245), 2.19), -oval(q, vec2(0.183, 0.314), 2.30));
+  return min(zero, four(q - vec2(q.x < 0.0 ? -1.292 : 0.434, 0.0)));
+}
+
+// The middle of the 0 and the cap height, in screen heights. On a wide screen
+// the last 4 stops just short of the moon.
+vec3 place(float aspect) {
+  float wide = smoothstep(0.75, 1.25, aspect);
+  return vec3(aspect / 2.0, 0.47, min(0.42, mix(0.345 * aspect, (0.33 * aspect - 0.06) / 1.136, wide)));
+}
+// The way to the sun, or by night the moon. They're placed in main.
+vec2 toward(vec2 p, float aspect) {
+  float wide = smoothstep(0.75, 1.25, aspect);
+  vec2 moon = vec2(mix(0.77, 0.83, wide) * aspect, mix(0.17, 0.44, wide));
+  return mix(vec2(0.83 * aspect, 0.46), moon, smoothstep(0.2, 0.8, mood.z)) - p;
+}
+// How much of the light the numerals keep from q. The steps are staggered by the
+// dither, which hides them.
+float blocked(vec2 q, vec2 way, float grain) {
+  float far = length(way), sum = 0.0;
+  for (int k = 0; k < 9; k++) {
+    sum += smoothstep(0.02, -0.02, numerals(q + way / far * min(far, 1.5) * (float(k) + grain) / 9.0));
+  }
+  return min(sum / 3.0, 1.0);
+}
+// Opaque, with a flat face and narrow sides at 45 degrees that meet in crisp
+// corners. The lit sides have to outshine the sky, or they'd look like notches.
+float carved(vec2 q, float d, vec2 way, float cap) {
+  vec2 n = vec2(numerals(q + vec2(0.006, 0.0)) - d, numerals(q + vec2(0.0, 0.006)) - d);
+  n /= max(length(n), 0.0001);
+  vec3 lamp = normalize(vec3(normalize(way), 0.6));
+  float turned = dot(vec3(n, 1.0) * 0.7071, lamp) - lamp.z;
+  float side = step(-max(0.021, 2.0 / (cap * size.y)), d);
+  return 0.075 + side * turned * (turned > 0.0 ? 0.66 : 0.08) * (0.7 + 0.5 * exp(-length(way) * 0.45));
+}
+// The sky's brighter strokes carry on across the front of the numerals, more of
+// them lower down, and the rest pass behind. A broad bright patch is thinned
+// out, or it would bury a whole numeral.
+float wisps(vec2 q, float paint) {
+  float nearer = fbm(q * vec2(1.3, 2.2) + vec2(-time * 0.03, 7.0)) - 0.48;
+  float thick = paint + nearer * 0.55 + 0.13 * q.y - 0.02;
+  return smoothstep(0.0, 0.16, thick) * (1.0 - 0.55 * smoothstep(0.18, 0.36, thick));
+}
+#endif
+
 void main() {
   vec2 dot = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
   float aspect = size.x / size.y;
@@ -163,11 +246,23 @@ void main() {
   light += mood.y * star(p, vec2(0.83 * aspect, 0.46), 0.20);
   light += mood.y * 0.48 * star(p, vec2(0.52 * aspect, 0.20), 0.11);
   light += mood.y * 0.42 * star(p, vec2(0.17 * aspect, 0.24), 0.07);
+#ifdef LOST
+  vec3 type = place(aspect);
+  vec2 q = (p - type.xy) / type.z;
+  vec2 way = toward(p, aspect) / type.z;
+  float d = numerals(q);
+  float far = length(way);
+  light += mix(0.18, 0.144, mood.z) * exp(-far * 0.42) * (0.45 - blocked(q, way, bayer8(dot)));
+#endif
   light = clamp(light, 0.0, 0.86);
 
+#ifdef LOST
+  float away = (d - 0.01) * type.z * size.y;
+#else
   // Keep it dark behind the words.
   float away = length(max(abs(dot - words.xy) - words.zw, 0.0));
   light = mix(light, 0.07 + light * 0.34, smoothstep(size.y * 0.17, 0.0, away));
+#endif
 
   // The moon takes the sun's place, or on a narrow screen, clears the words.
   float night = mood.z;
@@ -175,10 +270,22 @@ void main() {
   vec2 moon = (p - vec2(mix(0.77, 0.83, wide) * aspect, mix(0.17, 0.44, wide))) / mix(0.052, 0.074, wide);
   float r = length(moon);
   light += night * 0.30 * exp(-r * 0.62) * (0.85 + 0.15 * cos(r * 3.2 - time * 0.9));
+#ifdef LOST
+  float open = light; // without the moon's face, which is behind everything
+#endif
   if (r < 1.0) {
     float face = mix(light * 0.6 + 0.08, 0.99 - 0.13 * smoothstep(0.46, 0.66, fbm(moon * 1.5 + 4.0)), lit(moon, mood.w));
     light = mix(light, face, smoothstep(0.35, 0.85, night));
   }
+
+#ifdef LOST
+  if (d > 0.0) {
+    light += mix(0.05, 0.125, night) * exp(-d / 0.09) * (0.6 + 0.4 * exp(-far * 0.45));
+  } else {
+    float wisp = wisps(q, paint);
+    light = mix(carved(q, d, way, type.z), open + 0.05 * wisp, wisp * 0.92);
+  }
+#endif
 
   float grain = bayer8(dot);
   float step = clamp(light, 0.0, 1.0) * 6.0;
