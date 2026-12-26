@@ -73,6 +73,8 @@ export class Magic {
     this.root.add(this.ribbon, this.stars);
   }
 
+  private shown = false;
+
   /** One bit of glitter. */
   star(p: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, size: number, life: number) {
     const i = (this.next = (this.next + 1) % MANY);
@@ -101,15 +103,20 @@ export class Magic {
       v.copy(forwards).multiplyScalar(0.74 + r() * 0.2).add(new THREE.Vector3((r() - 0.5) * away * 2 - Math.sin(a) * 1.5, r() * away * 0.8 + 0.3, (r() - 0.5) * away));
       this.star(p, v, colors[Math.floor(r() * colors.length)]!, r() < 0.16 ? 0.75 + r() * 0.5 : 0.18 + r() * 0.3, 0.45 + r() * 0.65);
     }
+    let any = false;
     for (let i = 0; i < MANY; i++) {
       if (this.life[i]! <= 0) continue;
+      any = true;
       this.life[i]! -= dt;
       const f = Math.max(this.life[i]! / this.long[i]!, 0);
       this.go[i * 3 + 1]! -= 1.6 * dt;
       for (let k = 0; k < 3; k++) this.at[i * 3 + k]! += this.go[i * 3 + k]! * dt;
       this.look[i * 4 + 1] = smooth(f, 0, 0.55) * smooth(1 - f, 0, 0.08);
     }
-    for (const name of ['position', 'tone', 'look']) this.stars.geometry.attributes[name]!.needsUpdate = true;
+    // The first time is to get it ready
+    this.stars.visible = any || !this.shown;
+    this.shown = true;
+    if (any) for (const name of ['position', 'tone', 'look']) this.stars.geometry.attributes[name]!.needsUpdate = true;
 
     this.bright.value = level * (big ? 1.25 : 0.85);
     this.ribbon.visible = level > 0.02;

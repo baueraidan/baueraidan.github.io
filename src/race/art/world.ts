@@ -75,7 +75,7 @@ export function materials() {
     orange: surface({ vertex: false, color: '#f28a1a', brush: 0.25 }),
     stone: surface({ brush: 0.14 }),
     joint: surface({ vertex: false, color: '#54503a', brush: 0.1, double: true }),
-    rail: surface({ vertex: false, color: '#ece5da', brush: 0.08, double: true }),
+    rail: surface({ vertex: false, color: '#ece5da', brush: 0.08, double: true, many: true }),
     post: share(new THREE.CylinderGeometry(0.07, 0.07, 1.1, 5)),
     water,
     walls: { fine: masonry(CHUNK, LAID, true), plain: masonry(CHUNK, LAID, false) },
@@ -773,15 +773,8 @@ export class World {
         group.add(new THREE.Mesh(shape, stuff.line));
       }
     }
-    const mine = (s: number) => s >= from && s < to;
     const shut = road.blocks.filter((b) => b.s > A && b.s < B && !b.ramp);
     for (let s = Math.ceil(from / 7) * 7; s < to; s += 7) if (s > A - 12 && s < B + 12 && !shut.some((b) => s > b.s - b.length / 2 - 48 && s < b.s + b.length / 2 + 26)) stand(props.wand(), s, -ROAD_HALF);
-    for (const s of [A - PAINT - 1, B + PAINT + 1]) for (let i = 0; i < 3; i++) if (mine(s + (i - 1) * 1.3)) stand(props.cone(), s + (i - 1) * 1.3, -ROAD_HALF - 1.5 - Math.abs(i - 1) * 0.6);
-    // Cones lead over to the other side
-    for (const b of shut) for (let i = 0; i < 9; i++) {
-      const s = b.s - b.length / 2 - 38 + i * 3.8;
-      if (mine(s)) stand(props.cone(), s, lerp(ROAD_HALF - 0.7, -ROAD_HALF + 0.5, i / 8));
-    }
   }
 
   /** Puts in what grows on and round something that's built, as whatever grows here. */
@@ -848,25 +841,27 @@ export class World {
       return;
     }
     if (b.kind === 'rocks') return void stand(props.slide(to - from, Math.floor(b.s) % 97), b.s, (from + to) / 2);
-    if (b.kind === 'works') {
-      const front = b.s - b.length / 2 + 0.6;
-      stand(props.board(), front, -1.4);
-      for (const d of [1.9, 4.6]) stand(props.barrier(), front, d);
-      stand(props.digger(), b.s + 1.5, 1.8, 0, -0.5);
-      for (let i = 0; i < 6; i++) stand(props.cone(), front + 2.5 + i * 3.6, from + 0.4);
+    const land = this.trip.region(b.s);
+    const flora = FLORA[land.t > 0.5 ? land.b : land.a];
+    const tones = flora.trees[Math.floor(random() * 4)]!;
+    const leafy = (s: number, d: number, y: number, size: number): Plant => {
+      const v = this.place(s, d, y);
+      return { x: v.x, y: v.y, z: v.z, size, turn: random() * 7, tones, leaf: flora.leaf, snow: this.trip.much(b.s, 'snow') };
+    };
+    if (b.kind === 'fallen') {
+      stand(props.fallen(to - from, Math.floor(b.s) % 97), b.s, (from + to) / 2);
+      // Its top, all in leaf, reaches as far as the line and no further
+      group.add(grow.crown('bush', Array.from({ length: 13 }, (_, i) => {
+        const k = i / 12, size = 1.25 - k * 0.45 + random() * 0.2;
+        return leafy(b.s + (random() - 0.5) * 2.6, from + 1.7 + k * (to - from) * 0.5, 0.5 + random() * 1.3, size);
+      })));
       return;
     }
     const roots = b.from < -ROAD_HALF + 0.1 ? -1 : 1;
     // Its roots are still on the bank it came from
     const [a, z] = [from - (roots < 0 ? 0.8 : 0), to + (roots > 0 ? 1.4 : 0)];
     stand(props.log(z - a, roots, b.s), b.s, (a + z) / 2);
-    const land = this.trip.region(b.s);
-    const flora = FLORA[land.t > 0.5 ? land.b : land.a];
-    const tones = flora.trees[Math.floor(random() * 4)]!;
-    const leaves: Plant[] = Array.from({ length: Math.round((z - a) * 1.3) }, (_, i) => {
-      const v = this.place(b.s + (random() - 0.5) * 1.3, clamp(roots < 0 ? z - i * 0.72 : a + i * 0.72, from + 0.4, to - 0.4), 0.45 + random() * 0.4);
-      return { x: v.x, y: v.y, z: v.z, size: 0.5 + random() * 0.35, turn: random() * 7, tones, leaf: flora.leaf, snow: this.trip.much(b.s, 'snow') };
-    });
+    const leaves: Plant[] = Array.from({ length: Math.round((z - a) * 1.3) }, (_, i) => leafy(b.s + (random() - 0.5) * 1.3, clamp(roots < 0 ? z - i * 0.72 : a + i * 0.72, from + 0.4, to - 0.4), 0.45 + random() * 0.4, 0.5 + random() * 0.35));
     group.add(grow.crown('bush', leaves));
   }
 

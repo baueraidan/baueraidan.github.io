@@ -59,7 +59,11 @@ class Runs {
   }
 }
 
-/** All the land that's made of one thing, kept together so it can be drawn in one go. */
+/** The most of either there is to a slab. The graphics look through the whole of a list whenever any of it changes,
+ * so one for everything would hold up a frame each time there's new land. */
+const MOST = { corners: 18000, triangles: 54000 };
+
+/** Land that's made of one thing, kept together so it can be drawn in one go. */
 class Slab {
   readonly lumps: Lump[] = [];
   private shape: THREE.BufferGeometry | null = null;
@@ -67,7 +71,8 @@ class Slab {
   private triangles = new Store(0);
   private meshes: { mesh: THREE.Mesh; runs: Runs }[] = [];
 
-  constructor(root: THREE.Group, material: THREE.Material) {
+  /** `whole` if it's sure to fill up, so there's no growing it bit by bit. */
+  constructor(root: THREE.Group, material: THREE.Material, private whole: boolean) {
     const { far } = material.userData as { far?: THREE.Material };
     for (const m of far ? [material, far] : [material]) {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
@@ -113,6 +118,12 @@ class Slab {
     for (const { mesh } of this.meshes) mesh.geometry = g;
   }
 
+  /** Whether there's room for so many, or could be. */
+  fits(corners: number, triangles: number) {
+    const room = (store: Store, n: number, most: number) => store.gaps.some((g) => g.size >= n) || store.size + n <= most;
+    return !this.shape || (room(this.corners, corners, MOST.corners) && room(this.triangles, triangles, MOST.triangles));
+  }
+
   add(p: Piece, from: number): Lump {
     const { lists, index } = p.shape as Exclude<Piece['shape'], number>;
     const [position, size] = lists.position!;
@@ -121,7 +132,8 @@ class Slab {
     let triangles = corners && this.triangles.take(m);
     if (!corners || !triangles) {
       if (corners) this.corners.give(corners);
-      this.widen(lists, Math.max(this.corners.size * 1.6, this.corners.size + n * 12) | 0, Math.max(this.triangles.size * 1.6, this.triangles.size + m * 12) | 0);
+      const more = (size: number, n: number, most: number) => Math.max(size + n, this.whole ? most : Math.min(most, Math.max(size * 1.6, size + n * 12))) | 0;
+      this.widen(lists, more(this.corners.size, n, MOST.corners), more(this.triangles.size, m, MOST.triangles));
       corners = this.corners.take(n)!;
       triangles = this.triangles.take(m)!;
     }
@@ -174,7 +186,7 @@ export const FINE = 42;
 
 export class Slabs {
   readonly root = new THREE.Group();
-  private all = new Map<string, Slab>();
+  private all = new Map<string, Slab[]>();
 
   constructor() {
     this.root.matrixAutoUpdate = false;
@@ -182,12 +194,16 @@ export class Slabs {
 
   add(p: Piece, from: number) {
     const key = [p.material, ...Object.keys((p.shape as { lists: object }).lists).sort()].join();
-    let slab = this.all.get(key);
-    if (!slab) this.all.set(key, (slab = new Slab(this.root, things[p.material] as THREE.Material)));
+    const { lists, index } = p.shape as Exclude<Piece['shape'], number>;
+    const [position, size] = lists.position!;
+    let slabs = this.all.get(key);
+    if (!slabs) this.all.set(key, (slabs = []));
+    let slab = slabs.find((o) => o.fits(position.length / size, index!.length));
+    if (!slab) slabs.push((slab = new Slab(this.root, things[p.material] as THREE.Material, slabs.length > 0)));
     return slab.add(p, from);
   }
 
   look(eye: Eye, s: number) {
-    for (const slab of this.all.values()) slab.look(eye, s);
+    for (const slabs of this.all.values()) for (const slab of slabs) slab.look(eye, s);
   }
 }

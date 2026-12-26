@@ -117,7 +117,7 @@ export type Vehicle = {
 /** Where another road runs alongside on the left, with nothing between. After `close` the car's brought back to its own side. */
 export type Meet = { from: number; to: number; close: number };
 /** Across the road from `from` to `to`.  */
-export type Block = { s: number; from: number; to: number; kind: 'tree' | 'hole' | 'rocks' | 'works'; length: number; /** the ramp over it, if it's all the way across */ ramp: Ramp | null; /** where there's a way past */ open: number; beside: boolean };
+export type Block = { s: number; from: number; to: number; kind: 'tree' | 'hole' | 'rocks' | 'fallen'; length: number; /** the ramp over it, if it's all the way across */ ramp: Ramp | null; /** where there's a way past */ open: number; beside: boolean };
 /** `s` is its foot. */
 export type Ramp = { s: number; x: number };
 export type Corner = { start: number; end: number; /** 1 right, -1 left */ dir: 1 | -1; /** the hill hides what's round it */ blind: boolean };
@@ -340,10 +340,10 @@ export class Road {
     for (let at = a - 130; at < a + v * 0.5; at += v * (0.7 + random() * 0.6)) this.facing(at, random() < 0.5 ? 0 : 1, hard);
     s = a + v * mix(M.ahead, hardest);
     let was = 0;
-    const kinds = (['hole', 'rocks', 'works'] as const).map((k) => [random(), k] as const).sort((p, q) => p[0] - q[0]);
+    const kinds = (['hole', 'rocks', 'fallen'] as const).map((k) => [random(), k] as const).sort((p, q) => p[0] - q[0]);
     for (let i = 0; i < shut; i++) {
       const kind = kinds[i % 3]![1];
-      const length = { hole: 13, rocks: 8, works: 22 }[kind];
+      const length = { hole: 13, rocks: 8, fallen: 5 }[kind];
       // The near lane first: it's a long way to the far one from the other side of the road
       const clear = i && random() < mix(M.far, hardest) ? 1 : 0;
       s += length / 2;
@@ -864,9 +864,9 @@ export class Game {
         continue;
       }
       const over = Math.min(this.x + CAR.width / 2 - o.from, o.to - this.x + CAR.width / 2);
-      if (o.kind === 'rocks' || o.kind === 'works') {
+      if (o.kind === 'rocks' || o.kind === 'fallen') {
         if (over <= 0) continue;
-        if (over > 0.6) return this.crash(o.kind === 'rocks' ? 'Hit rocks' : 'Hit roadworks');
+        if (over > 0.6) return this.crash(o.kind === 'rocks' ? 'Hit rocks' : 'Hit a tree');
         // Clipped, and thrown off to the way past
         this.x = o.from - CAR.width / 2 - 0.05;
         this.vx = -7;

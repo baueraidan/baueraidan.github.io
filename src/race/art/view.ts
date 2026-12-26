@@ -1,3 +1,4 @@
+import { specks } from './ready';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -25,10 +26,11 @@ import { Body, Wreck } from './wreck';
 /** From everything to what an older phone can keep up with. */
 const LEVELS = [
   { ratio: 1.5, samples: 4, leaves: 1 },
-  { ratio: 1.5, samples: 2, leaves: 0.85 },
-  { ratio: 1.25, samples: 2, leaves: 0.7 },
-  { ratio: 1, samples: 2, leaves: 0.55 },
-  { ratio: 0.8, samples: 0, leaves: 0.4 },
+  // From here down edges are smoothed afterwards: phones are slow to move several samples of everything about.
+  { ratio: 1.35, samples: 0, leaves: 0.85 },
+  { ratio: 1.2, samples: 0, leaves: 0.7 },
+  { ratio: 1.05, samples: 0, leaves: 0.55 },
+  { ratio: 0.85, samples: 0, leaves: 0.4 },
 ] as const;
 
 /** How each boost looks and feels, from none to super: how much wider the view, how long the shutter's open. */
@@ -89,16 +91,20 @@ class Puffs {
     this.solid[i] = options.solid ?? 1;
   }
 
-  step(dt: number) {
+  /** Drawn only while there are any, or to be got `ready`. */
+  step(dt: number, ready: boolean) {
+    let any = ready;
     for (let i = 0; i < MANY; i++) {
       if (this.life[i]! <= 0) continue;
+      any = true;
       this.life[i]! -= dt;
       this.go[i * 3 + 1]! -= this.fall[i]! * dt;
       for (let k = 0; k < 3; k++) this.at[i * 3 + k]! += this.go[i * 3 + k]! * dt;
       this.size[i]! += this.grow[i]! * dt;
       this.look[i * 4 + 3] = this.solid[i]! * smooth(this.life[i]! / this.long[i]!, 0, 0.7);
     }
-    for (const a of Object.values(this.points.geometry.attributes)) (a as THREE.BufferAttribute).needsUpdate = true;
+    this.points.visible = any;
+    if (any) for (const a of Object.values(this.points.geometry.attributes)) (a as THREE.BufferAttribute).needsUpdate = true;
   }
 
   clear() {
@@ -193,12 +199,10 @@ export class View {
   private lift = 0;
   private side = 0;
   private level = 0;
-  private slowFor = 0;
   private frames = 0;
-  private typical = 1 / 60;
 
   constructor(private canvas: HTMLCanvasElement, private still: { matches: boolean }, options: { keep?: boolean; level?: number } = {}) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', preserveDrawingBuffer: !!options.keep });
+    this.renderer = new THREE.WebGLRenderer({ canvas, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!options.keep });
     // A phone's screen is small and sharp enough not to need the most.
     this.level = options.level ?? (matchMedia('(pointer: coarse)').matches ? 1 : 0);
     this.best = this.level;
@@ -246,14 +250,21 @@ export class View {
       far.traverse((m) => m instanceof THREE.Mesh && (m.material = (m.material as THREE.Material).userData.far ?? m.material));
       some.push(far);
     }
-    this.warm.add(...some);
+    this.warm.add(...some, specks());
     this.warm.traverse((o) => ((o.frustumCulled = false), (o.visible = true)));
     this.warm.position.y = -500;
     scene.add(this.warm);
 
     this.lens = lens(renderer, scene, this.camera, { from: 75, to: 330 });
     this.resize();
+    // All made at once, off to the side, and not each as it's first come across. Checking on them would mean waiting
+    renderer.debug.checkShaderErrors = import.meta.env.DEV;
+    renderer.setRenderTarget(this.lens.raw);
+    void renderer.compileAsync(scene, this.camera).then(() => (this.able = true));
+    renderer.setRenderTarget(null);
   }
+  /** Whether what it draws with has been made. */
+  private able = false;
   private adapt: boolean;
 
   resize() {
@@ -267,6 +278,7 @@ export class View {
     this.vista.resize(h * ratio);
     this.puffs.high.value = this.magic.high.value = h * ratio;
     this.grow.thin(l.leaves);
+    this.grow.least.value = l.samples ? 0.05 : 0.5;
     // A phone that's struggling draws fewer of them
     crowds.share.value = this.level < 2 ? 1 : l.leaves;
   }
@@ -340,6 +352,7 @@ export class View {
       dt = this.crash(game, dt);
     }
     const done = this.world!.update(game.s, !this.begun);
+    if (!this.able) return false;
     this.travel(game);
     this.drive(game, dt);
     this.others(game);
@@ -347,38 +360,48 @@ export class View {
     crowds.update(this.camera, game.s);
     this.beyond(game);
     this.air(game, dt);
-    this.puffs.step(dt);
+    this.puffs.step(dt, !!this.warm.parent);
     this.scatter(game, dt);
     if (this.begun) this.bits.step(dt, this.camera.position, (p) => this.ground(game, p));
     this.renderer.info.reset();
     this.pivot.updateMatrixWorld();
+    // Before the first run, whatever isn't about just now is drawn along with the rest
+    const hidden: THREE.Object3D[] = [];
+    if (done && this.warm.parent) this.scene.traverse((o) => void (o.visible || ((o.visible = true), hidden.push(o))));
     // The shutter's open for so long whatever the frame rate.
     this.lens.draw(dt && !this.still.matches && !game.over ? this.open / Math.max(dt, 0.004) : 0, this.still.matches ? 0 : clamp(this.wide / 34, 0, 1) * 0.42 + (this.wreck ? 0.3 * smooth(this.ended, 0, 1) : 0), this.pivot.matrixWorld.clone().invert(), this.wreck ? smooth(this.ended, 0.05, 1.2) * 0.86 : 0, this.wreck && !this.still.matches ? Math.exp(-this.ended * 11) * 0.45 : 0);
+    for (const o of hidden) o.visible = false;
     if (done) this.begun = true;
     if (this.begun) this.warm.removeFromParent();
     return done;
   }
 
-  /** Drops to cheaper levels while the frames come too slowly. If that turns out to be no help, as when a phone is
-   * saving its battery and holds everything to half speed, it goes back to looking its best. */
+  /** Drops to a cheaper level when too many frames come late. It's the late ones that are felt: one in ten hardly
+   * shows in the average. If that turns out to be no help, as when a phone is saving its battery and holds everything
+   * to half speed, it goes back to looking its best. */
   private watch(dt: number) {
     if (!this.adapt || !dt || !this.begun || document.hidden) return;
-    this.typical = lerp(this.typical, dt, 0.06);
-    if (++this.frames < 45) return;
-    if (this.typical < 1 / 53) return void (this.slowFor = 0);
-    this.slowFor += dt;
-    if (this.slowFor < 0.35) return;
-    this.slowest ||= this.typical;
+    // The first few after a change are always slow
+    if (++this.frames < 20) return;
+    if (dt > 1 / 45) this.late++;
+    const seen = this.frames - 20;
+    if (seen < 40 || (this.late < 5 && seen < 150)) return;
+    const share = this.late / seen;
+    this.frames = 20;
+    this.late = 0;
+    if (share < 0.035) return;
+    this.first ||= share;
     if (this.level < LEVELS.length - 1) this.level++;
     else {
       this.adapt = false;
-      if (this.typical > this.slowest * 0.88) this.level = this.best;
+      if (share > this.first * 0.88) this.level = this.best;
     }
-    this.slowFor = this.frames = 0;
-    this.typical = 1 / 60;
+    this.frames = 0;
     this.resize();
   }
-  private slowest = 0;
+  private late = 0;
+  /** How many were late to begin with. */
+  private first = 0;
   private best = 0;
 
   /** The light here, and where it falls. */
@@ -647,7 +670,7 @@ export class View {
       const way = mine.v.clone();
       if (!game.fell) sparks(front, 90, 26, way);
       const wood = game.why === 'Hit a tree', rocks = game.why === 'Hit rocks';
-      const tones = game.fell ? [dirt, '#5b5c68', '#74788c'] : rocks ? ['#1c8f97', '#16707c', '#8d8378', '#b0a290', '#20242b'] : game.why === 'Hit roadworks' ? ['#1c8f97', '#16707c', '#f0a71e', '#ea6a2c', '#20242b'] : wood ? ['#6f4c38', '#a87a52', '#1c8f97', '#7f8a45'] : ['#1c8f97', '#16707c', '#20242b', '#9fc4d4', '#d9e6ea', other ? '#e9e6e2' : '#8d8f94'];
+      const tones = game.fell ? [dirt, '#5b5c68', '#74788c'] : rocks ? ['#1c8f97', '#16707c', '#8d8378', '#b0a290', '#20242b'] : wood ? ['#6f4c38', '#a87a52', '#1c8f97', '#7f8a45'] : ['#1c8f97', '#16707c', '#20242b', '#9fc4d4', '#d9e6ea', other ? '#e9e6e2' : '#8d8f94'];
       for (let i = 0; i < 64; i++) bits.chunk(at.copy(front).add(any(1.6)), any(17).add(way.clone().multiplyScalar(0.35 + r() * 0.7)).setY(2 + r() * 10), c.set(tones[Math.floor(r() * tones.length)]!), 0.1 + r() ** 2 * 0.42, r);
       for (let i = 0; i < 22; i++) smoke(front, 9, 0.8, game.fell ? dirt : i % 3 ? '#d3cbc3' : '#8f8b8c', 1.1);
     }

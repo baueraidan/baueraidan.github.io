@@ -142,6 +142,8 @@ export function surface(options: Parameters<typeof make>[0] = {}) {
   // The same, but melting into what's behind it far off. Only for what is: it costs more.
   material.userData.far = make(options, true);
   material.userData.thin = options.thin;
+  material.userData.many = options.many;
+  material.userData.single = options.single;
   const { map, soft, mixed, thin, brush = 0.22, double = false } = options;
   if (!map && !soft && !mixed && !thin) material.userData.paint = { brush, double };
   return share(material);
@@ -157,7 +159,7 @@ export const THIN = [35, 135] as const;
 export const FADE = [285, 365] as const;
 export const MELT = `if (smoothstep(${FADE[0]}., ${FADE[1]}., far) > fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) * .98 + .01) discard;`;
 
-function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; soft?: boolean; vertex?: boolean; color?: string; /** how many there are to a stretch: the later ones shrink away nearer */ thin?: number; /** each corner says how strong its brushwork is, in its colour's alpha */ mixed?: boolean }, melts: boolean) {
+function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; soft?: boolean; vertex?: boolean; color?: string; /** how many there are to a stretch: the later ones shrink away nearer */ thin?: number; /** some of it's scattered about, all of a shape */ many?: boolean; /** it's for one shape, that's made once and put down whole */ single?: boolean; /** each corner says how strong its brushwork is, in its colour's alpha */ mixed?: boolean }, melts: boolean) {
   const { map = null, brush = 0.22, double = false, soft = false, vertex = true, color = '#fff', thin = 0, mixed = false } = options;
   const shared = { map, vertexColors: vertex, color, side: double || soft ? THREE.DoubleSide : THREE.FrontSide };
   const material = new THREE.MeshToonMaterial({ ...shared, gradientMap: ramp() });

@@ -132,7 +132,7 @@ export function pagoda() {
   kit.add(new THREE.CylinderGeometry(0.07, 0.12, 7.4, 8), c.gold, at(0, y + 3.6, 0));
   for (let i = 0; i < 9; i++) kit.add(new THREE.TorusGeometry(0.62 - i * 0.045, 0.075, 4, 12).rotateX(Math.PI / 2), c.gold, at(0, y + 1.4 + i * 0.48, 0));
   kit.add(new THREE.SphereGeometry(0.26, 12, 10), c.gold, at(0, y + 7.2, 0)).add(new THREE.SphereGeometry(0.18, 12, 10), c.gold, at(0, y + 6.6, 0));
-  return kit.mesh(surface({ brush: 0.1, double: true }));
+  return kit.mesh(surface({ brush: 0.1, double: true, single: true }));
 }
 
 /** A great hall on a tall timber stage, after Kiyomizu-dera. `drop` is how far the legs go down. */
@@ -172,7 +172,7 @@ export function hall(drop = 15) {
   }
   for (let y = -2.2; y > -drop; y -= 2.6) for (const z of [b + 2.4, b - 0.4, 1.5]) kit.box((a + 2.6) * 2, 0.3, 0.26, 0, y, z, c.timber);
   for (let y = -2.2; y > -drop; y -= 2.6) for (let i = 0; i <= 8; i += 2) kit.box(0.26, 0.3, b + 5.4, (i / 8) * 2 * (a + 2.2) - a - 2.2, y - 0.5, 2.7, c.timber);
-  return kit.mesh(surface({ brush: 0.1, double: true }));
+  return kit.mesh(surface({ brush: 0.1, double: true, single: true }));
 }
 
 /** A stone lantern, 2 m. */

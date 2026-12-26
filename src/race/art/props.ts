@@ -136,22 +136,6 @@ export function props() {
     for (const [x, z, size] of [[-3.2, -1, 1.7], [0.4, 0.5, 1.45], [3.1, -0.4, 1.2], [-1.4, 2.4, 1.1], [4.9, 1.1, 0.8]] as const) rock(x, Math.max(top(x, z), 0) + size * 0.25, z, size);
     return kit.mesh(solid);
   }
-  /** The board that says to keep over, in lamps. */
-  const board = make((k) => {
-    for (const s of [-1, 1]) k.box(0.12, 1.2, 0.5, s * 1.1, 0.6, 0, '#d9a02c');
-    round(k, 3, 1.7, 0.16, 0.06, 0, 1.95, 0, '#20232b');
-    for (const x of [-0.95, 0, 0.95]) for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(0.85, 0.2, 0.08), '#ffb21c', new THREE.Matrix4().makeRotationZ(s * 0.8).setPosition(x, 1.95 + s * 0.27, 0.12));
-  });
-  /** A digger, at work on the road. */
-  const digger = make((k) => {
-    for (const s of [-1, 1]) round(k, 0.55, 0.75, 3.3, 0.3, s * 0.95, 0.4, 0, '#2c2e35');
-    round(k, 2.2, 0.95, 2.7, 0.14, 0, 1.35, 0.35, '#f0a71e');
-    round(k, 1.05, 1.35, 1.35, 0.1, -0.5, 2.1, -0.55, '#f0a71e');
-    round(k, 1.09, 0.75, 1.2, 0.05, -0.5, 2.25, -0.6, '#26343f');
-    const arm = (long: number, x: number, y: number, z: number, turn: number, w = 0.34) => k.add(new THREE.BoxGeometry(0.3, w, long), '#e0951a', new THREE.Matrix4().makeRotationX(turn).setPosition(x, y, z));
-    arm(3.2, 0.45, 2.85, -2.0, 0.62); arm(2.3, 0.45, 2.75, -4.05, -0.85, 0.28);
-    round(k, 1.0, 0.75, 0.75, 0.1, 0.45, 1.6, -4.85, '#3a3c44');
-  });
   const lampW = make((k) => round(k, 0.32, 0.22, 0.08, 0.04, 0, 0, 0, '#fff4d8'), lit);
   /** One coming the other way: its lights are on. */
   function facing(v: Vehicle) {
@@ -178,6 +162,31 @@ export function props() {
       kit.add(new THREE.CylinderGeometry(0.03, 0.15, 0.95, 5).translate(0, 0.45, 0), '#5b4030', new THREE.Matrix4().makeRotationX(a).setPosition(roots * (wide / 2 - 0.1), 0.55, 0));
     }
     for (const [x, turn, long] of [[-0.25, 0.7, 1.3], [0.1, -0.9, 1.1], [-0.05, 0.25, 0.9]] as const) kit.add(new THREE.CylinderGeometry(0.04, 0.12, long, 6).translate(0, long / 2, 0), '#6f4c38', new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn, 0, -roots * 0.7)).setPosition(-roots * wide * (0.2 - x), 0.75, 0));
+    return kit.mesh(solid);
+  }
+
+  /** A great tree down over this whole side, `wide` across: torn out by the roots at the right, its top at the left. */
+  function fallen(wide: number, seed: number) {
+    const kit = new Kit(), r = seeded(seed);
+    const bark = (x: number, y: number, z: number) => new THREE.Color('#6f4c38').lerp(new THREE.Color(y > 0.4 ? '#7f8a45' : '#46302a'), noise(x * 1.1 + seed, y * 2.4 + z * 2) * (y > 0.4 ? 0.8 : 0.65));
+    const body = new THREE.CylinderGeometry(0.5, 1.02, wide - 0.9, 16, 14).rotateZ(-Math.PI / 2).rotateZ(Math.PI);
+    const p = body.attributes.position!;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (0.9 + noise(p.getX(i) * 1.6 + seed, (i % 17) % 16) * 0.22));
+    body.computeVertexNormals();
+    kit.add(body, bark, new THREE.Matrix4().makeRotationZ(-0.02).setPosition(-0.2, 1, 0));
+    // The earth its roots tore up, and the roots
+    const plate = new THREE.IcosahedronGeometry(1, 3), q = plate.attributes.position!;
+    for (let i = 0; i < q.count; i++) {
+      const k = 0.8 + noise(q.getY(i) * 1.9 + seed, q.getZ(i) * 1.9 + q.getX(i)) * 0.45;
+      q.setXYZ(i, q.getX(i) * 0.5 * k, q.getY(i) * 1.7 * k, q.getZ(i) * 1.85 * k);
+    }
+    plate.computeVertexNormals();
+    kit.add(plate, (x, y, z) => new THREE.Color('#5f4633').lerp(new THREE.Color('#94704a'), noise(y * 2.2 + x, z * 2.2)), at(wide / 2 - 0.65, 1.15, 0));
+    const limb = (x: number, y: number, z: number, long: number, thick: number, tip: THREE.Euler, tone = '#5b4030') => kit.add(new THREE.CylinderGeometry(thick * 0.25, thick, long, 6, 2).translate(0, long / 2, 0), tone, new THREE.Matrix4().makeRotationFromEuler(tip).setPosition(x, y, z));
+    for (let i = 0; i < 11; i++) limb(wide / 2 - 0.5, 1.15, 0, 1.7 + r() * 0.8, 0.17, new THREE.Euler((i / 11) * Math.PI * 2 + r() * 0.3, 0, -0.25 - r() * 0.3));
+    // Boughs, thickest towards its top, and some broken off
+    for (let i = 0; i < 9; i++) limb(-wide * (0.02 + r() * 0.42), 1.1, 0, 1.5 + r() * 1.3, 0.2, new THREE.Euler((r() - 0.5) * 2.6, 0, 0.35 + r() * 0.6), '#6f4c38');
+    for (let i = 0; i < 6; i++) kit.add(new THREE.CylinderGeometry(0.05, 0.11, 0.9 + r() * 1.1, 6).rotateZ(Math.PI / 2), '#7a5640', at((r() - 0.5) * wide * 0.85, 0.1, (r() < 0.5 ? -1 : 1) * (1.3 + r() * 0.9), r() * 3));
     return kit.mesh(solid);
   }
 
@@ -252,6 +261,6 @@ export function props() {
     return { group, signals: signals as [THREE.Group, THREE.Group] };
   }
 
-  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, vehicle, facing, wand, slide, board, digger };
+  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, vehicle, facing, wand, slide, fallen };
 }
 export type Props = ReturnType<typeof props>;

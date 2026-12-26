@@ -88,9 +88,29 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('resize', () => view.resize());
 
 let last = performance.now();
+/** Seconds between frames when none is late, and what's been left out or put in by counting in whole ones. */
+let beat = 1 / 60, owed = 0;
+const gaps: number[] = [];
+/** How far to move on: a whole number of the screen's beats. The times given wander by a millisecond or two, which at
+ * speed is enough to make the road judder. */
+function pace(took: number) {
+  if (took > 0.1) return (owed = 0), 0.05;
+  gaps.push(took);
+  if (gaps.length > 40) {
+    // The middle one of those not late
+    beat = gaps.sort((a, b) => a - b)[14]!;
+    gaps.length = 0;
+  }
+  const whole = Math.max(Math.round(took / beat), 1) * beat;
+  owed += took - whole;
+  const back = owed * 0.08;
+  owed -= back;
+  return Math.min(whole + back, 0.05);
+}
+
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const dt = pace(Math.max(now - last, 1) / 1000);
   last = now;
   if (state === 'driving') {
     const steps = Math.ceil(dt * 120);

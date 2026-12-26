@@ -266,8 +266,10 @@ export function nursery() {
     near: template(crown(random, 30, 1.05)), mid: template(crown(random, 10, 1.6)), far: template(crown(random, 3.4, 2.5)),
     pine: template(pine(random, 22, 1.5)), bush: template(bush(random, 15, 0.62)), cane: template(bamboo(random, 9, 1.12)),
   };
+  /** The least of a pixel a leaf can cover and be drawn: half, where there's no telling how much of it. */
+  const least = { value: 0.05 };
   const foliage = share(new THREE.ShaderMaterial({
-    uniforms: { map: { value: clump() }, sun: air.sun, tint: air.leaf, wind, fewer },
+    uniforms: { map: { value: clump() }, sun: air.sun, tint: air.leaf, wind, fewer, least },
     // Leaves are cut out by coverage, so their edges are soft
     alphaToCoverage: true,
     vertexShader: `
@@ -296,13 +298,13 @@ export function nursery() {
         gl_Position = projectionMatrix * p;
       }`,
     fragmentShader: `
-      uniform sampler2D map; uniform vec3 sun, tint;
+      uniform sampler2D map; uniform vec3 sun, tint; uniform float least;
       varying vec2 vUv; varying vec3 vDark, vBody, vLit, vFacing; varying float vShade, vPlain, vSnow, vKind, far;
       void main() {
         ${MELT}
         vec4 t = texture2D(map, vec2((vUv.x + floor(vKind + .5)) / 3., vUv.y));
         float cover = clamp((t.a - .5) / max(fwidth(t.a), .001) * .7 + .5, 0., 1.);
-        if (cover < .05) discard;
+        if (cover < least) discard;
         vec2 q = vUv * 2. - 1.;
         float light = dot(normalize(vFacing + vec3(q * .2, .1)), normalize((viewMatrix * vec4(sun, 0.)).xyz));
         float leaves = ((t.r - .5) * .55 + (t.g - .5) * .55) * (1. - .75 * vPlain);
@@ -319,7 +321,7 @@ export function nursery() {
       }`,
   }));
   const c = new THREE.Color();
-  const wood = surface({ brush: 0.2 });
+  const wood = surface({ brush: 0.2, many: true });
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const instanced = (shape: THREE.BufferGeometry, material: THREE.Material, list: Plant[]) => {
     const mesh = new THREE.InstancedMesh(shape, material, list.length);
@@ -348,6 +350,7 @@ export function nursery() {
       return mesh;
     },
     trunks: (kind: keyof typeof trunks, list: Plant[]) => instanced(trunks[kind], wood, list),
+    least,
     /** Draws only this share of every tree's leaves. */
     thin(share: number) {
       for (const g of Object.values(crowns)) g.setDrawRange(0, Math.ceil((g.index!.count / 6) * share) * 6);

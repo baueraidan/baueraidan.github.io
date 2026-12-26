@@ -81,16 +81,34 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
       }`,
   });
   const lay = new THREE.ShaderMaterial({
-    uniforms: { ...depths, image: { value: raw.texture }, soft: { value: soft.texture }, rush: { value: 0 }, grey: { value: 0 }, flash: { value: 0 } },
+    uniforms: { ...depths, image: { value: raw.texture }, soft: { value: soft.texture }, fine: { value: new THREE.Vector2() }, rush: { value: 0 }, grey: { value: 0 }, flash: { value: 0 } },
     vertexShader: VERTEX,
     fragmentShader: `${READ}
-      uniform sampler2D image, soft; uniform float rush, grey, flash;
+      uniform sampler2D image, soft; uniform float rush, grey, flash; uniform vec2 fine;
+      float light(vec3 c){ return sqrt(dot(c, vec3(.299, .587, .114))); }
+      /** The sharp picture. Given the size of a pixel, its edges are smoothed along the way they run. */
+      vec3 sharp(){
+        vec3 c = texture2D(image, v).rgb;
+        if (fine.x == 0.) return c;
+        float m = light(c);
+        float nw = light(texture2D(image, v + vec2(-.5, .5) * fine).rgb), ne = light(texture2D(image, v + vec2(.5, .5) * fine).rgb);
+        float sw = light(texture2D(image, v + vec2(-.5, -.5) * fine).rgb), se = light(texture2D(image, v + vec2(.5, -.5) * fine).rgb);
+        float lo = min(m, min(min(nw, ne), min(sw, se))), hi = max(m, max(max(nw, ne), max(sw, se)));
+        if (hi - lo < max(.03, hi * .09)) return c;
+        vec2 along = vec2((nw + ne) - (sw + se), (nw + sw) - (ne + se));
+        float ease = max((nw + ne + sw + se) * .03, .008);
+        along = clamp(along / (min(abs(along.x), abs(along.y)) + ease), -6., 6.) * fine;
+        vec3 a = .5 * (texture2D(image, v - along / 6.).rgb + texture2D(image, v + along / 6.).rgb);
+        vec3 b = a * .5 + .25 * (texture2D(image, v - along * .5).rgb + texture2D(image, v + along * .5).rgb);
+        float l = light(b);
+        return l < lo || l > hi ? a : b;
+      }
       void main(){
         vec4 s = texture2D(soft, v);
         vec3 c = s.rgb;
         if (s.a < .99) {
           float d = away(v);
-          c = mix(hazed(texture2D(image, v).rgb, d, place(d).y), c, s.a);
+          c = mix(hazed(sharp(), d, place(d).y), c, s.a);
         }
         // Richer, and closing in a little at the edges with speed
         float l = dot(c, vec3(.2126, .7152, .0722));
@@ -113,6 +131,8 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
   };
 
   return {
+    /** Where the scene's drawn. */
+    raw,
     resize(w: number, h: number, samples: number) {
       if (raw.samples !== samples) {
         raw.samples = samples;
@@ -120,6 +140,7 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
       }
       [w, h] = [Math.round(w), Math.round(h)];
       raw.setSize(w, h);
+      lay.uniforms.fine!.value.set(samples ? 0 : 1 / w, samples ? 0 : 1 / h);
       small.setSize(w >> 1, h >> 1);
       soft.setSize(w >> 1, h >> 1);
       px.value.set(1 / (w >> 1), 1 / (h >> 1));

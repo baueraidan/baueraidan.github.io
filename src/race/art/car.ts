@@ -124,7 +124,7 @@ export function car() {
     // Small mirrors
     block(0.17, 0.11, 0.09, 0.035, cove, s * (HALF + 0.05), WAIST + 0.1, -0.76);
   }
-  block(HALF * 2 - 0.24, 0.012, 0.008, 0.003, seam, 0, 0.74, TAIL + 0.001);
+  block(HALF * 2 - 0.24, 0.022, 0.008, 0.003, seam, 0, 0.74, TAIL + 0.001);
 
   // One unbroken line of light at each end, wrapping the corners
   const wrap = outline([[-HALF - 0.006, TAIL - 0.4], [HALF + 0.006, TAIL - 0.4], [HALF + 0.006, TAIL + 0.006, 0.04], [-HALF - 0.006, TAIL + 0.006, 0.04]]);
