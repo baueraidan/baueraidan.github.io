@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LIMIT, Road, TUNING, type Game, type Vehicle } from '../game';
+import { LIMIT, Road, TUNING, type Coin, type Game, type Vehicle } from '../game';
 import type { Region } from '../journey';
 import { air, light, now } from './air';
 import { CAR_LONG, train } from './built';
@@ -11,11 +11,16 @@ import { clamp, lerp, paint, seeded, smooth, wind } from './kit';
 import { lens } from './lens';
 import { FLORA, nursery } from './plants';
 import { props } from './props';
+import { DEEP } from './pit';
+import { Bits } from './bits';
+import { Coins } from './coins';
+import { Shade } from './shade';
 import { sky } from './sky';
 import { Magic } from './magic';
-import { Land } from './land';
+import { crowds, Land } from './land';
 import { Vista } from './vista';
 import { materials } from './world';
+import { Body, Wreck } from './wreck';
 
 /** From everything to what an older phone can keep up with. */
 const LEVELS = [
@@ -35,12 +40,12 @@ const FEEL = [
   { wide: 12, open: 0.014, color: '#6ff0c0', and: '#8fc8ff' },
   { wide: 23, open: 0.028, color: '#ffcf3a', and: '#ff7ad0' },
 ] as const;
+const GOLD = ['#ffd24a', '#fff0a8', '#ffab2e'].map((c) => new THREE.Color(c));
 const COLORS = FEEL.map((f) => [f.color, f.color, f.and, '#fff6dc'].map((c) => new THREE.Color(c)));
 
-const MANY = 220;
+const MANY = 520;
 const LEAF_COUNT = 90;
 const STREAKS = 54;
-const BLOTS = 48;
 
 /** Sparks, smoke and dust: soft discs. */
 class Puffs {
@@ -66,8 +71,8 @@ class Puffs {
       transparent: true,
       depthWrite: false,
       uniforms: { high: this.high },
-      vertexShader: 'attribute vec4 look; attribute float size; uniform float high; varying vec4 c; void main(){ c=look; vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_PointSize=look.a>0. ? size*high*projectionMatrix[1][1]/max(-p.z,.5)*.5 : 0.; }',
-      fragmentShader: 'varying vec4 c; void main(){ vec2 q=gl_PointCoord*2.-1.; float d=length(q); gl_FragColor=vec4(c.rgb*(1.+.12*-q.y), c.a*smoothstep(1.,.45,d));\n#include <colorspace_fragment>\n}',
+      vertexShader: 'attribute vec4 look; attribute float size; uniform float high; varying vec4 c; void main(){ c=look; vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; float near=min(p.z+size*.7,-.4); gl_Position.z=(projectionMatrix[2][2]*near+projectionMatrix[3][2])/-near*gl_Position.w; gl_PointSize=look.a>0. ? size*high*projectionMatrix[1][1]/max(-p.z,.5)*.5 : 0.; }',
+      fragmentShader: 'varying vec4 c; void main(){ vec2 q=gl_PointCoord*2.-1.; float d=length(q); gl_FragColor=vec4(c.rgb*(.98+.16*-q.y-.05*q.x), c.a*smoothstep(1.,.25,d));\n#include <colorspace_fragment>\n}',
     }));
     this.points.frustumCulled = false;
   }
@@ -148,13 +153,19 @@ export class View {
   private gleams = new Glows();
   /** What the headlights fall on. */
   private beam: THREE.Mesh;
-  private turned = 0; // the last leaf to change its colour
+  private leaf = 0; // the last to change its colour
+  private turned = 0; // how far the car's nose is from the road's way
   private mine = car();
   /** The car turns over about its middle. */
   private pivot = new THREE.Group();
   private magic: Magic;
-  /** Soft shadows under the cars. The trees' are in the ground's own colour. */
-  private blots: THREE.InstancedMesh;
+  /** The cars' shadows. The trees' are in the ground's own colour. */
+  private shadows = new Shade();
+  private bits = new Bits();
+  private coins = new Coins();
+  private wreck: Wreck | null = null;
+  private loose = new Map<number, Body>(); // wheels that have come off
+  private stare = new THREE.Vector3(); // what the eye's on
   private was = 0; // the boost before
   private rolls = 1; // which way it turns over
   private sway = 0;
@@ -195,7 +206,7 @@ export class View {
     const { renderer, scene, sun } = this;
     renderer.info.autoReset = false;
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.add(sun, sun.target, this.hemi, this.heavens.group, this.vista.root, this.puffs.points, this.train.root);
+    scene.add(crowds.root, sun, sun.target, this.hemi, this.heavens.group, this.vista.root, this.puffs.points, this.train.root);
     this.train.root.visible = false;
     this.shine.frustumCulled = false;
     this.beam = beam();
@@ -207,22 +218,14 @@ export class View {
     scene.add(this.pivot);
     this.magic = new Magic(this.random);
     scene.add(this.magic.root);
-    const blot = paint(64, (g, w) => {
-      const image = g.createImageData(w, w);
-      for (let i = 0; i < w * w; i++) {
-        const [x, y] = [i % w, Math.floor(i / w)].map((v) => Math.max(Math.abs((v + 0.5) / w - 0.5) - 0.17, 0) / 0.31) as [number, number];
-        image.data.set([255, 255, 255, 255 * smooth(1 - Math.hypot(x, y), 0, 1)], i * 4);
-      }
-      g.putImageData(image, 0, 0);
-    });
-    this.blots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blot, color: '#1b2350', transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), BLOTS);
-    this.blots.frustumCulled = false;
-    scene.add(this.blots);
+    scene.add(this.shadows.mesh, this.bits.root, this.coins.root);
 
     const c = new THREE.Color();
     for (const shape of this.grow.leaves) {
       const mesh = new THREE.InstancedMesh(shape, this.grow.litter, LEAF_COUNT / 3);
       for (let i = 0; i < mesh.count; i++) mesh.setColorAt(i, c.set(FLORA.maple.leaves[Math.floor(this.random() * 6)]!));
+      // Each its own size, whichever it is
+      mesh.geometry = shape.clone().setAttribute('rank', new THREE.InstancedBufferAttribute(Float32Array.from({ length: mesh.count }, (_, i) => i), 1));
       mesh.frustumCulled = false;
       this.leaves.push(mesh);
       scene.add(mesh);
@@ -235,8 +238,8 @@ export class View {
     scene.add(this.streaks);
 
     // One of everything, drawn once out of sight, so nothing has to be got ready mid-run
-    const { crater, log, barrier, chevron, narrow, mirror, cone, ramp, vehicle } = this.props;
-    const some: THREE.Object3D[] = [crater(4, 9, 1), log(5, 1, 1), barrier(), chevron(true, 1), chevron(false, 1), narrow(1), mirror(), cone(), ramp()];
+    const { log, barrier, chevron, narrow, mirror, cone, ramp, vehicle } = this.props;
+    const some: THREE.Object3D[] = [log(5, 1, 1), barrier(), chevron(true, 1), chevron(false, 1), narrow(1), mirror(), cone(), ramp()];
     for (let i = 0; i < 60; i++) some.push(vehicle({ meet: i * 3.1, height: i % 4 ? 1.5 : 3.8, width: 1.7, length: 4 } as Vehicle).group);
     for (const o of [...some]) {
       const far = o.clone();
@@ -264,10 +267,38 @@ export class View {
     this.vista.resize(h * ratio);
     this.puffs.high.value = this.magic.high.value = h * ratio;
     this.grow.thin(l.leaves);
+    // A phone that's struggling draws fewer of them
+    crowds.share.value = this.level < 2 ? 1 : l.leaves;
   }
 
   jolt(by: number) {
     if (!this.still.matches) this.jolting = Math.max(this.jolting, by);
+  }
+
+  /** A coin's been picked up: it leaps into the car in a burst of gold. */
+  collect(coin: Coin) {
+    this.coins.take(coin);
+    const { random: r, pivot } = this;
+    const [p, v] = [new THREE.Vector3(), new THREE.Vector3()];
+    const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(pivot.quaternion).multiplyScalar(50);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + r();
+      p.set(coin.x - this.side + Math.cos(a) * 0.4, 0.3 + Math.sin(a) * 0.4, -1.6).applyMatrix4(pivot.matrixWorld);
+      v.set(Math.cos(a) * 5.5, Math.sin(a) * 4 + 3.2, 0).applyQuaternion(pivot.quaternion).add(ahead);
+      this.magic.star(p, v, GOLD[i % 3]!, i % 4 ? 0.2 + r() * 0.2 : 0.6 + r() * 0.3, 0.3 + r() * 0.3);
+    }
+  }
+
+  private scatter({ road, s, x, y, over }: Game, dt: number) {
+    const roof = new THREE.Vector3();
+    this.world!.place(s, x, y + 1.1, roof);
+    this.coins.step(dt, this.time, s, road.coins, (s, d, y, out) => this.world!.place(s, d, y, out), (s) => road.at(s).h, (c) => {
+      // Up over any other car that's passing under it
+      let up = 0;
+      for (const v of road.traffic) if (Math.abs(v.x - c.x) < v.width / 2 + 0.7) up = Math.max(up, (v.height + 0.25) * (1 - smooth(Math.abs(v.s - c.s) - v.length / 2, 0.6, 5)));
+      return over ? 0 : up;
+    }, roof, this.camera.quaternion);
+    if (this.warm.parent) this.coins.warm();
   }
 
   private lay(game: Game) {
@@ -289,6 +320,11 @@ export class View {
     this.traffic.clear();
     this.puffs.clear();
     this.magic.clear();
+    this.bits.clear();
+    this.coins.clear();
+    this.wreck = null;
+    this.loose.clear();
+    this.mine.reset();
     this.ended = this.slide = this.lean = this.roll = this.pitch = this.wide = this.push = this.open = this.lift = this.side = this.sway = this.swing = this.gone = this.was = 0;
   }
 
@@ -297,19 +333,26 @@ export class View {
     this.watch(dt);
     this.time += dt;
     wind.value = this.time;
-    if (game.over) this.ended += dt;
+    const real = dt;
+    if (game.over && this.begun) {
+      this.ended += dt;
+      dt = this.crash(game, dt);
+    }
     const done = this.world!.update(game.s, !this.begun);
     this.travel(game);
     this.drive(game, dt);
     this.others(game);
-    this.follow(game, dt);
+    this.follow(game, real);
+    crowds.update(this.camera, game.s);
     this.beyond(game);
     this.air(game, dt);
     this.puffs.step(dt);
+    this.scatter(game, dt);
+    if (this.begun) this.bits.step(dt, this.camera.position, (p) => this.ground(game, p));
     this.renderer.info.reset();
     this.pivot.updateMatrixWorld();
     // The shutter's open for so long whatever the frame rate.
-    this.lens.draw(dt && !this.still.matches && !game.over ? this.open / Math.max(dt, 0.004) : 0, this.still.matches ? 0 : clamp(this.wide / 34, 0, 1) * 0.42, this.pivot.matrixWorld.clone().invert());
+    this.lens.draw(dt && !this.still.matches && !game.over ? this.open / Math.max(dt, 0.004) : 0, this.still.matches ? 0 : clamp(this.wide / 34, 0, 1) * 0.42 + (this.wreck ? 0.3 * smooth(this.ended, 0, 1) : 0), this.pivot.matrixWorld.clone().invert(), this.wreck ? smooth(this.ended, 0.05, 1.2) * 0.86 : 0, this.wreck && !this.still.matches ? Math.exp(-this.ended * 11) * 0.45 : 0);
     if (done) this.begun = true;
     if (this.begun) this.warm.removeFromParent();
     return done;
@@ -368,7 +411,10 @@ export class View {
     const { trip } = this.world!;
     const ahead = (f: (s: number) => number) => [0, 90, 180, 270].reduce((sum, d) => sum + f(s + d), 0) / 4;
     const sea = ahead((s) => trip.sea(s));
-    this.heavens.update(sea, this.renderer.getPixelRatio());
+    const { camera } = this, e = camera.matrixWorld.elements;
+    // The corners of the view see furthest round, further still as it tips
+    const tall = Math.tan((camera.fov * Math.PI) / 360), level = Math.hypot(e[8]!, e[10]!);
+    this.heavens.update(sea, this.renderer.getPixelRatio(), Math.atan2(-e[8]!, e[10]!), Math.atan((Math.hypot(tall * camera.aspect, tall * 0.3)) / Math.max(level - tall * Math.abs(e[9]!), 0.2)) + 0.12);
     this.vista.update(this.camera.position, road, s, this.time, sea, ahead((s) => trip.much(s, 'clouds')), trip.much(s, 'snow') * (1 - air.inside.value));
 
     // Headlights, and everyone's tail lights
@@ -380,7 +426,10 @@ export class View {
     const v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
       const [x, z] = [(i % 2) - 0.5, Math.floor(i / 2) / (p.count / 2 - 1)];
-      this.world!.place(s + 2 + z * 45, game.x + x * 17, 0.11, v);
+      const [at, d] = [s + 2 + z * 45, game.x + x * 17];
+      // Down into a hole, not across it
+      const gone = road.blocks.some((b) => b.kind === 'hole' && Math.abs(b.s - at) < b.length / 2 && d > b.from && d < b.to);
+      this.world!.place(at, d, gone ? -DEEP : 0.11, v);
       p.setXYZ(i, v.x, v.y, v.z);
     }
     p.needsUpdate = true;
@@ -388,7 +437,7 @@ export class View {
     const { gleams, world } = this;
     if (!game.over) gleams.disc(this.mine.root.localToWorld(v.set(0, 1.08, 2.4)), 2.6, '#ff1e1e', 0.2 * heads);
     for (const c of road.traffic) {
-      if (c.s < s - 10 || c.s > s + 300) continue;
+      if (c.s < s - 10 || c.s > s + 300 || c === this.wreck?.other?.v) continue;
       const near = smooth(s + 330 - c.s, 0, 45);
       const back = c.s - c.length / 2 - 0.15, wide = c.width / 2 - 0.3;
       for (const x of [-wide, wide]) gleams.disc(world!.place(back, c.x + x, c.y + 0.82, v), 1.7, '#ff2020', 0.8 * heads * near);
@@ -429,6 +478,7 @@ export class View {
     this.swing += ((game.vx - this.sway) * 190 - this.swing * 13) * Math.min(dt, 1 / 40);
     this.sway += this.swing * Math.min(dt, 1 / 40);
     const turn = Math.atan2(this.gone, game.speed) * 1.35 + (this.sway - this.gone) * 0.006;
+    this.turned = turn;
     this.lean = clamp(this.sway * 0.0105, -0.2, 0.2) + this.slide * 0.17;
 
     // Its nose follows the ground, or its path through the air
@@ -441,43 +491,48 @@ export class View {
     if (game.roll) this.rolls = -game.roll;
     else if (game.ramp) this.rolls = (Math.abs(game.vx) > 1 ? game.vx : -game.x) > 0 ? -1 : 1;
 
-    let [sink, tumble, spin] = [0, 0, 0];
-    if (game.over) {
-      const t = this.ended;
-      if (game.fell) [sink, tumble] = [Math.min(4.9 * t * t * 1.6, 14), -Math.min(t * 1.5, 1.4)];
-      else spin = 0.5 * (1 - Math.exp(-t * 6)) * (x > 0 ? 1 : -1);
+    if (this.wreck) {
+      pivot.position.copy(this.wreck.mine.p);
+      pivot.quaternion.copy(this.wreck.mine.q);
+      pivot.updateMatrixWorld();
+      this.magic.step(dt, pivot, new THREE.Vector3(), 0, false, COLORS[0]!, 0);
+      const [out, at, m] = [mine.root.matrixWorld.clone().invert(), new THREE.Vector3(1, 1, 1), new THREE.Matrix4()];
+      for (const [i, wheel] of this.loose) m.compose(wheel.p, wheel.q, at.setScalar(1)).premultiply(out).decompose(mine.wheels[i]!.position, mine.wheels[i]!.quaternion, at);
+      mine.turn();
+      return;
     }
-    this.world!.place(s, x, 1.03 + game.y - sink, pivot.position);
-    pivot.rotation.set(slope + this.pitch + tumble, -(road.at(s).h + turn + this.slide + spin), over);
+    this.world!.place(s, x, 1.03 + game.y, pivot.position);
+    pivot.rotation.set(slope + this.pitch, -(road.at(s).h + turn + this.slide), over);
     mine.body.rotation.z = this.lean;
     mine.wheels.forEach((w, i) => {
       if (i < 2) w.rotation.y = -(turn * 1.5 - this.slide * 0.9);
-      if (!game.over) w.rotation.x -= (game.speed * dt) / 0.47;
+      w.rotation.x -= (game.speed * dt) / 0.47;
     });
+    mine.turn();
 
     const v0 = new THREE.Vector3(Math.sin(road.at(s).h), 0, -Math.cos(road.at(s).h)).multiplyScalar(game.speed);
     pivot.updateMatrixWorld();
     const burst = game.boost > this.was + 0.3 ? 46 : 0;
     this.was = game.boost;
-    this.magic.step(dt, pivot, v0, game.over ? 0 : game.boostLevel, game.boostTier === 4, COLORS[game.boostTier + 1]!, burst);
+    this.magic.step(dt, pivot, v0, game.boostLevel, game.boostTier === 4, COLORS[game.boostTier + 1]!, burst);
 
     // Smoke off the back tyres, then sparks in the colour of the boost to come
-    if (!dt || game.over && this.ended > 0.5) return;
+    if (!dt) return;
     const [p, v, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
     const r = this.random;
     const { leaves } = FLORA[this.region(s)];
     const tint = new THREE.Color().setFromVector3(now.leaf);
     const forwards = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), -road.at(s).h);
     // Leaves whipped up behind, more the faster it goes
-    if (!game.over && game.y === 0 && r() < dt * (1 - air.inside.value) * (5 + game.speed * 0.12 + game.boostLevel * 16)) {
+    if (game.y === 0 && r() < dt * (1 - air.inside.value) * (5 + game.speed * 0.12 + game.boostLevel * 16)) {
       mine.root.localToWorld(p.set((r() - 0.5) * 2.4, 0.15, 2));
       v.copy(forwards).multiplyScalar(game.speed * (0.45 + r() * 0.3)).add(new THREE.Vector3((r() - 0.5) * 7, 1.5 + r() * 3.5, (r() - 0.5) * 4));
       this.puffs.add(p, v, c.set(leaves[Math.floor(r() * leaves.length)]!).multiply(tint), { size: 0.1 + r() * 0.1, life: 0.7, fall: 7 });
     }
-    if ((drifting || game.over || game.scraping > 0) && game.y === 0) for (const side of [-0.88, 0.88]) {
+    if ((drifting || game.scraping > 0) && game.y === 0) for (const side of [-0.88, 0.88]) {
       if (r() < dt * 38) {
         mine.root.localToWorld(p.set(side + (r() - 0.5) * 0.3, 0.16, 1.45));
-        v.copy(forwards).multiplyScalar(game.over ? 2 : game.speed * 0.32).add(new THREE.Vector3((r() - 0.5) * 2, 0.7 + r() * 0.9, (r() - 0.5) * 2));
+        v.copy(forwards).multiplyScalar(game.speed * 0.32).add(new THREE.Vector3((r() - 0.5) * 2, 0.7 + r() * 0.9, (r() - 0.5) * 2));
         this.puffs.add(p, v, c.set('#f7efe6').multiplyScalar(0.93 + r() * 0.12), { size: 0.5, grow: 2.4, life: 0.5, solid: 0.6 });
       }
       if (drifting && game.tier && r() < dt * (40 + game.tier * 22)) {
@@ -506,6 +561,14 @@ export class View {
         this.traffic.set(v, one);
         this.scene.add(one.group);
       }
+      const thrown = this.wreck?.other;
+      if (thrown?.v === v) {
+        const { p, q, half } = thrown.body;
+        one.group.quaternion.copy(q);
+        one.group.position.set(0, -half.y, 0).applyQuaternion(q).add(p);
+        for (const g of one.signals) g.visible = blink;
+        continue;
+      }
       this.world!.place(v.s, v.x, v.y + 0.03, one.group.position);
       const lean = Math.atan((road.y(v.s + 2) - road.y(v.s - 2)) / 4);
       one.group.rotation.set(lean, -road.at(v.s).h, 0);
@@ -519,28 +582,128 @@ export class View {
 
   private shade(game: Game) {
     const { road, s } = game;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), size = new THREE.Vector3();
-    let n = 0;
-    const put = (at: number, x: number, up: number, wide: number, long: number, tall: number, turn: number) => {
-      if (n >= BLOTS || at < s - 15) return;
-      // Cast down the sun's way: the higher it is, the further off
-      const { direction: d } = this;
-      const off = (up + tall * 0.42) / d.y;
-      this.world!.place(at, x, 0.05, p);
-      p.x -= d.x * off;
-      p.z -= d.z * off * 0.6;
-      const lean = Math.atan((road.y(at + 2) - road.y(at - 2)) / 4);
-      const spread = 2 + up * 0.1;
-      m.compose(p, q.setFromEuler(e.set(lean, -road.at(at).h - turn, 0, 'YXZ')), size.set((wide + tall * 0.25) * spread, 1, long * spread));
-      this.blots.setMatrixAt(n++, m);
+    const { shadows, direction } = this;
+    const at = new THREE.Vector3();
+    // Out of the sun there's only what's under them
+    const strong = clamp(now.sunI / 3.1, 0.3, 1) * 0.66 * (1 - air.inside.value);
+    const lean = (s: number) => Math.atan((road.y(s + 2) - road.y(s - 2)) / 4);
+    shadows.begin();
+    if (!game.over) shadows.add(this.world!.place(s, game.x, 0.05, at), lean(s), -(road.at(s).h + this.turned + this.slide), 0.98, 2.04, 1.86, game.y, 1, direction, strong);
+    if (this.wreck) for (const b of [this.wreck.mine, this.wreck.other?.body, ...this.loose.values()]) if (b) this.under(game, b, strong);
+    for (const v of road.traffic) if (v.s > s - 15 && v !== this.wreck?.other?.v) shadows.add(this.world!.place(v.s, v.x, 0.05, at), lean(v.s), -road.at(v.s).h, v.width / 2, v.length / 2, v.height, v.y, smooth(s + 230 - v.s, 0, 60), direction, strong);
+    shadows.end();
+  }
+
+  /** The shadow of something thrown about: as long and as wide as it is from above. */
+  private under(game: Game, { p, q, half }: Body, strong: number) {
+    const { road } = game;
+    const { s, d } = road.near(p.x, -p.z);
+    const y = road.y(s);
+    if (p.y < y) return;
+    const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)].map((a) => a.applyQuaternion(q));
+    const long = Math.abs(axes[2]!.y) < 0.8 ? axes[2]! : axes[1]!;
+    const turn = Math.atan2(long.x, long.z);
+    const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
+    const reach = (x: number, y: number, z: number) => axes.reduce((sum, a, i) => sum + Math.abs(a.x * x + a.y * y + a.z * z) * half.getComponent(i), 0);
+    const tall = reach(0, 1, 0);
+    this.shadows.add(this.world!.place(s, d, 0.05), Math.atan((road.y(s + 2) - road.y(s - 2)) / 4) * cos, turn, reach(cos, 0, -sin), reach(sin, 0, cos), Math.min(tall * 2, 1.9), Math.max(p.y - tall - y, 0), 1, this.direction, strong);
+  }
+
+  /** The height of what's underfoot: the road, or the bottom of the hole it fell in. */
+  private ground({ road, s, fell }: Game, p: THREE.Vector3) {
+    const at = road.near(p.x, -p.z).s;
+    return road.y(at) - (fell && road.blocks.some((b) => b.kind === 'hole' && Math.abs(b.s - s) < 12 && Math.abs(b.s - at) < b.length / 2) ? DEEP - 0.4 : 0);
+  }
+
+  /** The end of a run, thrown about. Gives how much of the time was felt. */
+  private crash(game: Game, dt: number) {
+    const { bits, puffs, random: r, pivot } = this;
+    const [v, c, at] = [new THREE.Vector3(), new THREE.Color(), new THREE.Vector3()];
+    const heading = game.road.at(game.s).h;
+    const ahead = new THREE.Vector3(Math.sin(heading), 0, -Math.cos(heading));
+    const { dirt } = FLORA[this.region(game.s)];
+    const lit = new THREE.Color().setRGB(0.25, 0.25, 0.28).lerp(new THREE.Color(1, 1, 1), clamp(now.sunI / 3.1, 0, 1));
+    const any = (by: number) => v.set((r() - 0.5) * by, (r() - 0.35) * by, (r() - 0.5) * by);
+    const smoke = (p: THREE.Vector3, by: number, size: number, tone: string, life: number, solid = 0.42) => puffs.add(at.copy(p).add(any(1.4)), any(by), c.set(tone).multiplyScalar(0.85 + r() * 0.25).multiply(lit), { size, grow: 2.6 + r() * 2, life: life * (0.7 + r() * 0.6), solid: solid * (0.6 + r() * 0.5) });
+    const sparks = (p: THREE.Vector3, n: number, fast: number, along: THREE.Vector3) => {
+      const low = this.ground(game, p) + 0.04;
+      for (let i = 0; i < n; i++) bits.spark(p, any(fast).add(at.copy(along).multiplyScalar(0.3 + r() * 0.6)), c.set(r() < 0.3 ? '#fff1b8' : r() < 0.6 ? '#ffb13d' : '#ff6a1c'), 0.35 + r() * 0.8, low);
     };
-    if (!game.fell) put(s, game.x, game.y, 1.9, 4.1, 1.8, this.slide);
-    for (const v of road.traffic) if (v.s < s + 180) put(v.s, v.x, v.y, v.width, v.length, v.height, 0);
-    this.blots.count = n;
-    this.blots.instanceMatrix.needsUpdate = true;
+    if (!this.wreck) {
+      this.wreck = new Wreck(game, (s, d, y) => this.world!.place(s, d, y), pivot, this.still.matches, r);
+      const { mine, other } = this.wreck;
+      const front = new THREE.Vector3(0, -0.2, game.fell ? 0 : -2).applyMatrix4(pivot.matrixWorld);
+      this.stare.copy(this.camera.position).addScaledVector(ahead, 33).setY(front.y);
+      const way = mine.v.clone();
+      if (!game.fell) sparks(front, 90, 26, way);
+      const wood = game.why === 'Hit a tree';
+      const tones = game.fell ? [dirt, '#5b5c68', '#74788c'] : wood ? ['#6f4c38', '#a87a52', '#1c8f97', '#7f8a45'] : ['#1c8f97', '#16707c', '#20242b', '#9fc4d4', '#d9e6ea', other ? '#e9e6e2' : '#8d8f94'];
+      for (let i = 0; i < 64; i++) bits.chunk(at.copy(front).add(any(1.6)), any(17).add(way.clone().multiplyScalar(0.35 + r() * 0.7)).setY(2 + r() * 10), c.set(tones[Math.floor(r() * tones.length)]!), 0.1 + r() ** 2 * 0.42, r);
+      for (let i = 0; i < 22; i++) smoke(front, 9, 0.8, game.fell ? dirt : i % 3 ? '#d3cbc3' : '#8f8b8c', 1.1);
+    }
+    const { wreck } = this;
+    let left = 14; // no more than so much for one frame
+    const go = wreck.step(dt, (p, how, mine) => {
+      if (left-- <= 0) return;
+      const body = mine ? wreck.mine : wreck.other!.body;
+      sparks(p, Math.min(Math.ceil(how * 0.45), 7), 6 + how * 0.5, body.v);
+      if (how > 5 || r() < 0.12) smoke(p, 2.4, 0.6 + how * 0.04, game.fell ? dirt : '#c9c1b9', 0.9, 0.34);
+      if (how < 7) return;
+      this.jolt(clamp(how / 16, 0.3, 0.9));
+      for (let i = 0; i < 6; i++) bits.chunk(p, any(9).add(at.copy(body.v).multiplyScalar(0.5)).setY(2 + r() * 5), c.set(game.fell ? dirt : r() < 0.5 ? '#1c8f97' : '#24272e'), 0.08 + r() * 0.2, r);
+      // A wheel goes
+      if (!mine || this.loose.size > 1 || wreck.t < 0.3) return;
+      const i = this.mine.wheels.map((w, i) => [this.mine.root.localToWorld(at.copy(w.position)).distanceTo(p), i] as const).filter(([, i]) => !this.loose.has(i)).sort((a, b) => a[0] - b[0])[0]![1];
+      const wheel = new Body(new THREE.Vector3(0.15, 0.47, 0.47));
+      this.mine.root.localToWorld(wheel.p.copy(this.mine.wheels[i]!.position));
+      wheel.q.copy(body.q);
+      wheel.v.copy(body.v).multiplyScalar(1.25).add(any(5)).setY(4.5 + r() * 3);
+      wheel.w.copy(body.w).multiplyScalar(1.5).add(any(9));
+      this.loose.set(i, wheel);
+    }, this.loose.values());
+    // It smokes where it lies
+    if (r() < go * 9 && this.ended < 9) {
+      const p = new THREE.Vector3(0, 0.1, -1.7).applyMatrix4(pivot.matrixWorld);
+      puffs.add(p.add(any(0.6)), v.set((r() - 0.5) * 0.8 - 0.5, 1.7 + r(), (r() - 0.5) * 0.8), c.set('#5a5a62').multiplyScalar(0.7 + r() * 0.5).multiply(lit), { size: 0.5, grow: 1.1, life: 2.4, solid: 0.42 });
+    }
+    return go;
+  }
+
+  /** The eye draws back and up, still on the wreck. */
+  private withdraw(game: Game, dt: number) {
+    const { camera, stare, wreck, world } = this;
+    const { road } = game;
+    const { p } = wreck!.mine;
+    const at = road.near(p.x, -p.z);
+    const t = this.ended;
+    const far = smooth(t, 0.1, 2.6);
+    const calm = this.still.matches ? 0.4 : 1;
+    // Under a roof it stays low, and in the middle
+    const { trip } = world!;
+    const roof = Math.max(...[-30, -16, 0].flatMap((o) => [trip.span('tunnel', at.s + o, 10), trip.span('gallery', at.s + o, 10)]));
+    const back = lerp(13, lerp(27, 17, roof), far * calm), high = lerp(5.2, lerp(14.5, 5.6, roof), far * calm);
+    // Out over the drop a little, for a better view of it
+    const [lo, hi] = road.edges(at.s - back);
+    const to = world!.place(at.s - back, clamp(at.d * 0.5 + (far * 3.4 * calm + Math.sin(t * 0.22) * 1.2 * far) * (1 - roof), lo + 1, hi + 1.5), high);
+    camera.position.lerp(to, 1 - Math.exp(-dt * lerp(2, 4.5, smooth(t, 0, 1))));
+    stare.lerp(to.copy(p).setY(Math.max(p.y, road.y(at.s) - 1) + 0.6), 1 - Math.exp(-dt * 7));
+    this.jolting = Math.max(this.jolting - dt * 1.9, 0);
+    const shake = this.still.matches ? 0 : this.jolting ** 2 * 0.5;
+    const k = this.time * 40 + t * 30;
+    camera.position.x += Math.sin(k * 1.1) * shake * 0.35;
+    camera.position.y += Math.sin(k * 1.37 + 2) * shake * 0.35;
+    this.wide = lerp(this.wide, 0, 1 - Math.exp(-dt * 2));
+    camera.fov = (camera.aspect < 0.8 ? 60 : 50) + this.wide;
+    camera.lookAt(stare);
+    this.roll = lerp(this.roll, 0, 1 - Math.exp(-dt * 2));
+    camera.rotateZ(this.roll + Math.sin(k * 0.9) * shake * 0.03);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    this.heavens.group.position.set(camera.position.x, 0, camera.position.z);
   }
 
   private follow(game: Game, dt: number) {
+    if (this.wreck) return this.withdraw(game, dt);
     const { camera, world } = this;
     const { road, s } = game;
     const ease = (rate: number) => (dt ? 1 - Math.exp(-rate * dt) : 0);
@@ -612,7 +775,7 @@ export class View {
     }
     // They turn to what falls here, one at a time
     const { leaves } = FLORA[this.region(game.s + 40)];
-    const i = (this.turned = (this.turned + 1) % LEAF_COUNT);
+    const i = (this.leaf = (this.leaf + 1) % LEAF_COUNT);
     const one = this.leaves[Math.floor(i / each)]!;
     one.setColorAt(i % each, new THREE.Color(leaves[Math.floor(this.random() * leaves.length)]!));
     one.instanceColor!.needsUpdate = true;

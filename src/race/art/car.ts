@@ -140,22 +140,40 @@ export function car() {
   // Wheels: a tyre and a plain disc with a few cuts
   const tyre = new THREE.MeshBasicMaterial({ color: '#0b0c0f' });
   const disc = plain('#7d868d', 0.5);
-  const wheels: THREE.Group[] = [];
-  for (const z of [-AXLE, AXLE]) for (const s of [-1, 1]) {
-    const wheel = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.LatheGeometry([[0.3, -0.14], [0.42, -0.15], [WHEEL, -0.1], [WHEEL, 0.1], [0.42, 0.15], [0.3, 0.14]].map(([x, y]) => new THREE.Vector2(x, y)), 40), tyre);
-    ring.rotation.z = Math.PI / 2;
-    wheel.add(ring, new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.25, 36).rotateZ(Math.PI / 2), disc));
-    for (let i = 0; i < 5; i++) {
-      const slot = new THREE.Mesh(new RoundedBoxGeometry(0.01, 0.15, 0.05, 2, 0.004).translate(s * 0.125, 0.2, 0), dark);
-      slot.rotation.x = (i / 5) * Math.PI * 2 + 0.3;
-      wheel.add(slot);
-    }
+  // All four at once
+  const wheels = [-AXLE, AXLE].flatMap((z) => [-1, 1].map((s) => {
+    const wheel = new THREE.Object3D();
     wheel.rotation.order = 'YXZ';
     wheel.position.set(s * (HALF - 0.16), WHEEL, z);
-    root.add(wheel);
-    wheels.push(wheel);
+    return wheel;
+  }));
+  const one = new THREE.Group();
+  one.add(new THREE.Mesh(new THREE.LatheGeometry([[0.3, -0.14], [0.42, -0.15], [WHEEL, -0.1], [WHEEL, 0.1], [0.42, 0.15], [0.3, 0.14]].map(([x, y]) => new THREE.Vector2(x, y)), 40).rotateZ(Math.PI / 2), tyre));
+  one.add(new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.25, 36).rotateZ(Math.PI / 2), disc));
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+    const slot = new THREE.Mesh(new RoundedBoxGeometry(0.01, 0.15, 0.05, 2, 0.004).translate(s * 0.125, 0.2, 0), dark);
+    slot.rotation.x = (i / 5) * Math.PI * 2 + 0.3;
+    one.add(slot);
   }
-  for (const g of [body, ...wheels]) fuse(g);
-  return { root, body, wheels };
+  fuse(one);
+  const rings = (one.children as THREE.Mesh[]).map((o) => new THREE.InstancedMesh(o.geometry, o.material, 4));
+  for (const ring of rings) ring.frustumCulled = false;
+  root.add(...rings);
+  /** Puts the wheels where they've been turned to. */
+  const turn = () => wheels.forEach((w, i) => {
+    w.updateMatrix();
+    for (const ring of rings) {
+      ring.setMatrixAt(i, w.matrix);
+      ring.instanceMatrix.needsUpdate = true;
+    }
+  });
+  /** Puts back any that have come off. */
+  const places = wheels.map((w) => w.position.clone());
+  const reset = () => wheels.forEach((w, i) => {
+    w.position.copy(places[i]!);
+    w.rotation.set(0, 0, 0);
+  });
+  turn();
+  fuse(body);
+  return { root, body, wheels, turn, reset };
 }

@@ -113,41 +113,6 @@ export function props() {
     return kit.mesh(solid);
   }
 
-  /** Where the road has fallen away, `wide` by `long`: a broken lip, then the drop. */
-  function crater(wide: number, long: number, seed: number) {
-    const position: number[] = [], color: number[] = [], index: number[] = [];
-    const [across, along] = [Math.ceil(wide / 0.7), Math.ceil(long / 0.7)];
-    const rim: [number, number, number, number][] = [];
-    for (let i = 0; i < across; i++) rim.push([-wide / 2 + (i / across) * wide, long / 2, 0, 1]);
-    for (let i = 0; i < along; i++) rim.push([wide / 2, long / 2 - (i / along) * long, 1, 0]);
-    for (let i = 0; i < across; i++) rim.push([wide / 2 - (i / across) * wide, -long / 2, 0, -1]);
-    for (let i = 0; i < along; i++) rim.push([-wide / 2, -long / 2 + (i / along) * long, -1, 0]);
-    const c = new THREE.Color();
-    const rings = [[0.95, 0.055, '#6f7288'], [0.35, 0.09, '#8b8894'], [-0.05, 0.07, '#a29b98'], [-0.12, -0.3, '#5a4a44'], [-0.35, -0.55, '#8a6242'], [-0.8, -1.7, '#5d3f30'], [-1.3, -3.6, '#2d2226']] as const;
-    rings.forEach(([out, y, tone], k) => rim.forEach(([x, z, nx, nz], i) => {
-      const j = (noise(i * 0.9 + seed, k * 0.4) - 0.5) * (k < 1 ? 0.7 : 0.75);
-      position.push(x + nx * (out + j), y + (k > 3 ? j * 0.7 : 0), z + nz * (out + j));
-      c.set(tone).multiplyScalar(0.88 + noise(i * 1.7, k + seed) * 0.24).toArray(color, color.length);
-    }));
-    const n = rim.length;
-    for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < n; i++) {
-      const [a, b] = [k * n + i, k * n + ((i + 1) % n)];
-      index.push(a, a + n, b, b, a + n, b + n);
-    }
-    const floor = position.length / 3;
-    position.push(0, -4.2, 0);
-    color.push(0.02, 0.015, 0.025);
-    for (let i = 0; i < n; i++) index.push((rings.length - 1) * n + i, floor, (rings.length - 1) * n + ((i + 1) % n));
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-    g.setIndex(index);
-    g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, pit);
-    return mesh;
-  }
-  const pit = surface({ brush: 0.2, double: true });
-
   // Traffic: little boxy cars, vans and lorries
   const paints = ['#f4ede0', '#e8b84a', '#8fc3d8', '#e9e6e2', '#a9cbb0', '#d9d3c8', '#e58f7a'];
   const wheels = (k: Kit, half: number, axles: number[], r: number) => {
@@ -219,6 +184,6 @@ export function props() {
     return { group, signals: signals as [THREE.Group, THREE.Group] };
   }
 
-  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, crater, vehicle };
+  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, vehicle };
 }
 export type Props = ReturnType<typeof props>;

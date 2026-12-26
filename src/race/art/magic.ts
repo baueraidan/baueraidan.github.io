@@ -73,7 +73,8 @@ export class Magic {
     this.root.add(this.ribbon, this.stars);
   }
 
-  private star(p: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, size: number, life: number) {
+  /** One bit of glitter. */
+  star(p: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, size: number, life: number) {
     const i = (this.next = (this.next + 1) % MANY);
     p.toArray(this.at, i * 3);
     v.toArray(this.go, i * 3);

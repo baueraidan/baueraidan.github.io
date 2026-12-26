@@ -5,13 +5,14 @@ import { View } from './art/view';
 const find = <E extends HTMLElement>(name: string) => document.querySelector<E>(`[data-${name}]`)!;
 const canvas = find<HTMLCanvasElement>('road');
 const [score, best] = [find('score'), find('best')];
-const view = new View(canvas, matchMedia('(prefers-reduced-motion: reduce)'));
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const view = new View(canvas, still);
 
-const KEY = `race.best.${DIFFICULTY}`;
+const KEY = `race.coins.${DIFFICULTY}`;
 let record = 0;
 try {
-  // Times from before the difficulty last changed don't compare
-  for (const old of Object.keys(localStorage)) if (old.startsWith('race.best') && old !== KEY) localStorage.removeItem(old);
+  // Scores from before the difficulty last changed don't compare, nor do the seconds that were counted before coins
+  for (const old of Object.keys(localStorage)) if (/^race\.(best|coins)/.test(old) && old !== KEY) localStorage.removeItem(old);
   record = Number(localStorage.getItem(KEY)) || 0;
 } catch {} // private windows may refuse
 
@@ -25,14 +26,18 @@ let state: 'ready' | 'driving' | 'paused' | 'over' = 'ready';
 let since = 0; // when the run ended
 let laid = false;
 
-/** Seconds, to a tenth. */
-const seconds = (t: number) => (Math.floor(t * 10) / 10).toFixed(1);
 const write = (el: HTMLElement, text: string) => {
   if (el.textContent !== text) el.textContent = text;
 };
 
 const JOLTS: Partial<Record<Event['type'], number>> = { tier: 0.3, ramp: 0.4, flip: 0.9, land: 0.5, bump: 0.8, scrape: 0.6, crash: 1.2 };
 function hear(e: Event) {
+  if (e.type === 'coin') {
+    view.collect(e.coin);
+    // The number jumps for each
+    if (!still.matches) score.animate([{ transform: 'scale(1.24)', color: '#ffe27a' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' });
+    return;
+  }
   view.jolt(e.type === 'boost' ? 0.3 + e.tier * 0.2 : (JOLTS[e.type] ?? 0));
   if (e.type === 'crash') end();
 }
@@ -41,11 +46,11 @@ function end() {
   state = 'over';
   since = performance.now();
   document.body.dataset.state = state;
-  if (game.time <= record) return;
-  record = game.time;
+  if (game.coins <= record) return;
+  record = game.coins;
   score.dataset.record = '';
   try {
-    localStorage.setItem(KEY, record.toFixed(2));
+    localStorage.setItem(KEY, String(record));
   } catch {}
 }
 
@@ -98,7 +103,7 @@ function frame(now: number) {
     canvas.dataset.laid = '';
   }
   if (idle) view.prepare((next ??= new Game(controls)));
-  write(score, seconds(game.time));
-  write(best, record ? seconds(record) : '');
+  write(score, String(game.coins));
+  write(best, record ? String(record) : '');
 }
 requestAnimationFrame(frame);

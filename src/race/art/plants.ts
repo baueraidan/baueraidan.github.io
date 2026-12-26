@@ -281,14 +281,16 @@ export function nursery() {
         mat3 spin = mat3(ct, 0., -st, 0., 1., 0., st, 0., ct);
         vec3 at = spin * middle * plant.w + plant.xyz;
         at.xz += sin(wind * 1.4 + at.x * .3 + at.z * .2 + middle.y) * .05 * middle.y * .3;
-        float a = info.z + sin(wind * 1.3 + middle.x * 3. + plant.x) * .07, s = sin(a), c = cos(a);
         vec4 p = viewMatrix * vec4(at, 1.);
+        vFacing = (viewMatrix * vec4(spin * facing, 0.)).xyz;
+        // Leaves on the far side of the tree are behind the rest, and aren't drawn
+        float turned = dot(normalize(vFacing), -normalize(p.xyz));
+        if (turned < -.5) { gl_Position = vec4(0., 0., 2., 1.); return; }
         far = length(p.xyz);
         // Further off, single leaves count for less than the whole
         vPlain = smoothstep(25., 150., -p.z);
-        vFacing = (viewMatrix * vec4(spin * facing, 0.)).xyz;
-        // Leaves on the far side of the tree are behind the rest, and aren't drawn
-        float seen = smoothstep(-.5, -.12, dot(normalize(vFacing), -normalize(p.xyz)));
+        float a = info.z + sin(wind * 1.3 + middle.x * 3. + plant.x) * .07, s = sin(a), c = cos(a);
+        float seen = smoothstep(-.5, -.12, turned);
         p.xy += mat2(c, s, -s, c) * position.xy * info.x * plant.w * seen * fewer;
         vDark = dark; vBody = body; vLit = lit; vShade = info.y;
         gl_Position = projectionMatrix * p;

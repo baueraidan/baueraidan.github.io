@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { air, now } from './air';
-import { fbm, paint, seeded } from './kit';
+import { clamp, fbm, paint, seeded } from './kit';
+
+/** How many slices the mountains are in. */
+const AROUND = 260;
 
 /** The heavens go along with the camera. `sea` is how much of the view ahead is open water, where the mountains stand back. */
 export function sky() {
@@ -32,6 +35,7 @@ export function sky() {
 
   // Mountains, each range paler than the one in front
   const ranges = [{ z: -420, h: 120, c: '#6f8f78', w: 0.0075 }, { z: -560, h: 185, c: '#6f9db4', w: 0.0058 }, { z: -780, h: 270, c: '#86b6dc', w: 0.0044 }, { z: -1100, h: 370, c: '#a9d0ee', w: 0.0034 }];
+  const slices: THREE.BufferGeometry[] = [];
   const sea = { value: 0 };
   const mountains = new THREE.ShaderMaterial({
     uniforms: { sea, tint: air.range, much: air.rangeMix },
@@ -39,7 +43,7 @@ export function sky() {
     fragmentShader: 'uniform vec3 tint; uniform float much; varying vec4 c; void main(){ gl_FragColor=vec4(mix(c.rgb,tint*c.a,much),1.);\n#include <colorspace_fragment>\n}',
   });
   ranges.forEach(({ z, h, c, w }, k) => {
-    const g = new THREE.PlaneGeometry(-z * 5.2, h + 160, 260, 14);
+    const g = new THREE.PlaneGeometry(-z * 5.2, h + 160, AROUND, 14);
     const p = g.attributes.position!;
     const colors = new Float32Array(p.count * 4), low = new Float32Array(p.count);
     const base = new THREE.Color(c);
@@ -64,6 +68,14 @@ export function sky() {
       colors[i * 4 + 3] = 0.82 + fold * 0.3 + k * 0.08;
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 4)).setAttribute('low', new THREE.BufferAttribute(low, 1));
+    // Slice by slice round the horizon, so only those ahead need be drawn
+    const index: number[] = [];
+    for (let i = 0; i < AROUND; i++) for (let j = 0; j < 14; j++) {
+      const a = j * (AROUND + 1) + i;
+      index.push(a, a + AROUND + 1, a + 1, a + AROUND + 1, a + AROUND + 2, a + 1);
+    }
+    g.setIndex(index);
+    slices.push(g);
     const m = new THREE.Mesh(g, mountains);
     m.frustumCulled = false;
     group.add(m);
@@ -136,7 +148,12 @@ export function sky() {
 
   return {
     group,
-    update(by: number, ratio: number) {
+    /** `way` is which way the eye looks, and `wide` how far round it sees to either side. */
+    update(by: number, ratio: number, way: number, wide: number) {
+      const all = Math.abs(way) + wide > Math.PI;
+      const [a, b] = [way - wide, way + wide].map((v) => clamp((v / 5.2 + 0.5) * AROUND, 0, AROUND)) as [number, number];
+      const [from, to] = all ? [0, AROUND] : [Math.floor(a), Math.ceil(b)];
+      for (const g of slices) g.setDrawRange(from * 14 * 6, (to - from) * 14 * 6);
       sea.value = by;
       for (const { m, y } of low) {
         m.position.y = y + 130 * by;

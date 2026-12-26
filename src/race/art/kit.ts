@@ -141,8 +141,15 @@ export function surface(options: Parameters<typeof make>[0] = {}) {
   const material = make(options, false);
   // The same, but melting into what's behind it far off. Only for what is: it costs more.
   material.userData.far = make(options, true);
+  material.userData.thin = options.thin;
+  const { map, soft, mixed, thin, brush = 0.22, double = false } = options;
+  if (!map && !soft && !mixed && !thin) material.userData.paint = { brush, double };
   return share(material);
 }
+
+/** Two that stand in for all the plain ones, seen from one side or from both, so land in many paints is drawn as one. */
+export const palette: THREE.Material[] = [];
+export const mix = () => palette.push(surface({ mixed: true }), surface({ mixed: true, double: true }));
 
 /** Metres from the eye at which small things have shrunk away, the last of them and the first. */
 export const THIN = [35, 135] as const;
@@ -150,8 +157,8 @@ export const THIN = [35, 135] as const;
 export const FADE = [285, 365] as const;
 export const MELT = `if (smoothstep(${FADE[0]}., ${FADE[1]}., far) > fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) * .98 + .01) discard;`;
 
-function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; soft?: boolean; vertex?: boolean; color?: string; /** how many there are to a stretch: the later ones shrink away nearer */ thin?: number }, melts: boolean) {
-  const { map = null, brush = 0.22, double = false, soft = false, vertex = true, color = '#fff', thin = 0 } = options;
+function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; soft?: boolean; vertex?: boolean; color?: string; /** how many there are to a stretch: the later ones shrink away nearer */ thin?: number; /** each corner says how strong its brushwork is, in its colour's alpha */ mixed?: boolean }, melts: boolean) {
+  const { map = null, brush = 0.22, double = false, soft = false, vertex = true, color = '#fff', thin = 0, mixed = false } = options;
   const shared = { map, vertexColors: vertex, color, side: double || soft ? THREE.DoubleSide : THREE.FrontSide };
   const material = new THREE.MeshToonMaterial({ ...shared, gradientMap: ramp() });
   material.onBeforeCompile = (s) => {
@@ -161,8 +168,8 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wind;').replace('#include <begin_vertex>', `#include <begin_vertex>
       transformed.xz += sin(wind * 2.2 + instanceMatrix[3].x * .4 + instanceMatrix[3].z * .3) * vec2(.1, .06) * max(position.y, 0.);`);
     }
-    if (thin) s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      float lim = mix(${THIN[1]}., ${THIN[0]}., sqrt(float(gl_InstanceID) / ${thin}.));
+    if (thin) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float rank;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      float lim = mix(${THIN[1]}., ${THIN[0]}., sqrt(rank / ${thin}.));
       transformed *= smoothstep(lim, lim * .72, -(modelViewMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).z);`);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBrush;').replace(
       '#include <project_vertex>',
@@ -179,13 +186,13 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
       vec2 flat2 = vec2(vBrush.x + vBrush.y * .8, vBrush.z - vBrush.y * 1.3);
       float strokes = texture2D(grain, flat2 * .085).r;
       float wash = texture2D(grain, flat2 * .017).g;
-      diffuseColor.rgb *= 1.0 + ${brush.toFixed(2)} * (strokes - .5) * 2.0;
+      diffuseColor.rgb *= 1.0 + ${mixed ? 'vColor.a' : brush.toFixed(2)} * (strokes - .5) * 2.0;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 1.0, .84), wash * .6);`,
     );
     if (melts) s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `float far = length(vViewPosition); ${MELT}`);
     if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
-  material.customProgramCacheKey = () => `${brush}${soft}${melts}${thin}`;
+  material.customProgramCacheKey = () => `${brush}${soft}${melts}${thin}${mixed}`;
   return material;
 }
 

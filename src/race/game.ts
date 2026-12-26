@@ -68,6 +68,8 @@ export const TUNING = {
     /** Chance of a car in a corner, on top of the usual. */
     corner: 0.4,
   },
+  /** Metres between coins, how many to a run of them, and how many are left out before the next. How near counts, across and up. */
+  coins: { apart: 8, run: [5, 11], rest: [4, 10], wide: 1.5, high: 1.9 },
   /** Seconds the outer barrier holds. */
   barrier: 0.8,
 } as const;
@@ -101,9 +103,12 @@ export type Ramp = { s: number; x: number };
 export type Corner = { start: number; end: number; /** 1 right, -1 left */ dir: 1 | -1; /** the hill hides what's round it */ blind: boolean };
 /** A stretch without its left (-1) or right (1) lane, closing from `start` and open again a taper after `end`. */
 export type Narrow = { start: number; end: number; side: -1 | 1 };
+/** To be driven through. `y` is how high it hangs, over a jump. */
+export type Coin = { s: number; x: number; y: number };
 export type Event =
   | { type: 'drift' | 'short' | 'bump' | 'scrape' | 'ramp' | 'flip' | 'land' }
   | { type: 'tier'; tier: number }
+  | { type: 'coin'; coin: Coin }
   | { type: 'boost'; tier: number }
   | { type: 'crash'; why: string };
 
@@ -137,6 +142,11 @@ export class Road {
   traffic: Vehicle[] = [];
   corners: Corner[] = [];
   narrows: Narrow[] = [];
+  coins: Coin[] = [];
+  /** Where the way through is, as it's laid. */
+  private way: { s: number; x: number; ramp?: boolean }[] = [];
+  /** Of their own, so that they change nothing else. */
+  private luck = seeded(7);
   private bends: Bend[] = [];
   private points: { x: number; z: number; h: number }[] = [];
   private first = -300; // s of points[0]
@@ -271,6 +281,7 @@ export class Road {
       // One is always where the last way through was.
       const shut = i ? was : any(lanes.filter((l) => l !== open));
       const other = -shut - open;
+      this.way.push({ s, x: open * LANE });
       // It starts in what will be the way through, and leaves it.
       const change = Math.abs(shut - open) === 1 && random() < mix(T.pack.change, hard) + T.late.change * late;
       const truck = !change && random() < mix(T.pack.truck, hard) + T.late.truck * late;
@@ -297,6 +308,7 @@ export class Road {
       s += T.ramp.length + 16;
     }
     const open = ramp ? ramp.x : lanes === 1 ? 0 : -side * LANE;
+    if (!ramp) this.way.push({ s: s - 6, x: open }, { s: s + length + 6, x: open });
     this.blocks.push({ s: s + length / 2, from: Math.min(side * ROAD_HALF, far), to: Math.max(side * ROAD_HALF, far), kind, length, ramp, open, beside: false });
   }
 
@@ -306,6 +318,7 @@ export class Road {
     const lanes = [-1, 0, 1].filter((l) => (!narrow || l !== narrow) && !(last && s - last.s < 4 * baseSpeed(s) && last.x === l * LANE));
     const ramp = { s, x: lanes[Math.floor(this.random() * lanes.length)]! * LANE };
     this.ramps.push(ramp);
+    this.way.push({ s, x: ramp.x, ramp: true });
     return ramp;
   }
 
@@ -324,6 +337,7 @@ export class Road {
     let s = from + v * (n === 0 ? 3.2 : 1.6);
     if (n === 0) {
       this.car(s, 0);
+      this.way.push({ s: from, x: 0 }, { s, x: this.luck() < 0.5 ? -LANE : LANE });
       s = this.pack(s + v * 1.8, 3, 0, [-1, 0, 1]);
     } else {
       const count = 2 + Math.floor(random() * 0.8 + hard * 1.4);
@@ -364,7 +378,44 @@ export class Road {
     this.corners.push({ start, end, dir, blind });
     // Corners are for drifting. Later on a few have one car in them, in plain sight, and it keeps to the outside.
     if (n > 5 && time > 3.5 && !blind && random() < 0.25 + T.late.corner * late) this.car(start + (end - start) * 0.6, -dir);
+    this.scatter(from, end, v);
     this.built = end;
+  }
+
+  /** Runs of coins along the way through, and over the jumps. Round a corner they keep to the middle. */
+  private scatter(from: number, end: number, v: number) {
+    const { luck } = this;
+    const { apart, run, rest } = T.coins;
+    const { length, height, time, gravity } = T.ramp;
+    const corner = this.corners.at(-1)!;
+    const way = [this.way[0] ?? { s: from, x: 0 }, ...this.way.slice(1), { s: corner.start, x: 0 }, { s: end, x: 0 }];
+    // Where the last left off
+    this.way = [{ s: end, x: 0 }];
+    const any = ([a, b]: readonly [number, number]) => a + Math.floor(luck() * (b - a + 1));
+    let left = any(run), i = 0;
+    for (let s = from + (this.sections === 1 ? v : 0); s < end; s += apart) {
+      while (i < way.length - 2 && way[i + 1]!.s < s) i++;
+      const [a, b] = [way[i]!, way[i + 1]!];
+      const jump = [a, b].find((w) => w.ramp && s > w.s && s < w.s + length + v * time);
+      if (!jump && left-- <= 0) {
+        s += any(rest) * apart;
+        left = any(run);
+        continue;
+      }
+      let y = 0, { x } = a;
+      if (jump) {
+        // As the car flies
+        ({ x } = jump);
+        const t = (s - jump.s - length) / v;
+        y = t < 0 ? ((s - jump.s) / length) * height : height + ((gravity * time) / 2 - height / time) * t - (gravity * t * t) / 2;
+      } else {
+        // Across once it's past the one, and there well before the other
+        const [p, q] = [a.s + (a.ramp ? length + v * time : 4), b.s - (b.ramp ? 4 : 6)];
+        x += (b.x - a.x) * smooth(clamp((s - p) / Math.max(q - p, 1), 0, 1));
+      }
+      const [lo, hi] = this.edges(s);
+      this.coins.push({ s, x: clamp(x, lo + 1.3, hi - 1.3), y: Math.max(y, 0) });
+    }
   }
 }
 
@@ -376,11 +427,15 @@ export class Game {
   /** Speed across the road. */
   vx = 0;
   y = 0;
-  score = 0;
+  /** Coins picked up. */
+  coins = 0;
   time = 0;
   over = false;
   /** It ended down a hole. */
   fell = false;
+  /** How it ended, and what it hit if that was another car. */
+  why = '';
+  struck: Vehicle | null = null;
   events: Event[] = [];
   /** The corner being drifted round. */
   drifting: Corner | null = null;
@@ -424,11 +479,6 @@ export class Game {
     return T.drift.tiers.filter((t) => this.charge >= t).length;
   }
 
-  /** What each metre is worth. */
-  get worth() {
-    return this.boost <= 0 ? 1 : this.boostTier === 4 ? 3 : 2;
-  }
-
   /** As far left and right as the car can go. */
   private get limits() {
     const [lo, hi] = this.road.edges(this.s);
@@ -463,14 +513,25 @@ export class Game {
     this.boostLevel = approach(this.boostLevel, this.boost > 0 ? 1 : 0, dt * (this.boost > 0 ? 7 : 2.2));
     this.speed = baseSpeed(this.s) * (1 + T.boost[this.boostTier]!.speed * this.boostLevel) * (1 - 0.35 * this.slow);
     this.s += this.speed * dt;
-    this.score += this.speed * dt * this.worth;
     this.road.extend(this.s - 40, this.s + 1100);
     this.move();
 
     this.air(dt);
     this.drift(dt);
     this.steer(dt);
+    this.collect();
     this.collide();
+  }
+
+  private collect() {
+    const { wide, high } = T.coins;
+    this.road.coins = this.road.coins.filter((c) => {
+      if (c.s < this.s - 12) return false;
+      if (Math.abs(c.s - this.s) > 2.2 || Math.abs(c.x - this.x) > wide || Math.abs(c.y - this.y) > high) return true;
+      this.coins++;
+      this.events.push({ type: 'coin', coin: c });
+      return false;
+    });
   }
 
   /** Traffic keeps a share of the car's own speed, so it's always met where it was meant to be. */
@@ -654,6 +715,7 @@ export class Game {
         continue;
       }
       if (room < 0 && !v.beside && room < -0.6) {
+        this.struck = v;
         this.crash('Hit traffic');
         return;
       } else if (room < 0) {
@@ -693,6 +755,7 @@ export class Game {
 
   private crash(why: string) {
     this.over = true;
+    this.why = why;
     this.events.push({ type: 'crash', why });
   }
 }

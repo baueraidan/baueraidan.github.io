@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import type { Road } from '../game';
 import { Journey } from '../journey';
 import type { Ask } from './builder';
-import { clamp, THIN } from './kit';
+import { Crowds, type Bunch } from './crowd';
 import { unpack, type Piece } from './pack';
+import type { Lump } from './slab';
 import { SOLID, type Spot } from './world';
 
 type Told = { id: number; gone?: string[]; all?: number; key?: string; at?: Spot; pieces?: Piece[] };
-type Part = { group: THREE.Group; at: Spot; solid?: boolean };
+type Part = { group: THREE.Group; at: Spot; solid?: boolean; shared: (Bunch | Lump)[] };
 
 let worker: Worker | null = null;
 let ids = 0;
@@ -19,6 +20,9 @@ const ask = (a: Ask) => {
   }
   worker.postMessage(a);
 };
+
+/** Whatever's drawn together, for whichever land is showing. */
+export const crowds = new Crowds();
 
 /** The land in sight, as it comes from the other thread. */
 export class Land {
@@ -49,7 +53,7 @@ export class Land {
     for (const k of gone ?? []) {
       this.waiting = this.waiting.filter((w) => w.key !== k);
       const part = this.parts.get(k);
-      if (part) this.free(part.group);
+      if (part) this.free(part);
       this.parts.delete(k);
     }
     if (all !== undefined) this.all = true;
@@ -57,7 +61,7 @@ export class Land {
     const group = new THREE.Group();
     group.matrixAutoUpdate = false;
     this.root.add(group);
-    this.parts.set(key, { group, at });
+    this.parts.set(key, { group, at, shared: [] });
     for (const piece of pieces) this.waiting.push({ key, piece });
   }
 
@@ -73,23 +77,19 @@ export class Land {
       const { key, piece } = this.waiting.shift()!;
       const part = this.parts.get(key);
       if (!part) continue;
-      part.group.add(unpack(piece));
-      part.solid = undefined;
-      if (this.waiting[0]?.key !== key) this.sort(s);
-    }
-    for (const { group, at } of this.parts.values()) {
-      if (at.from === undefined) continue;
-      const off = at.from - s;
-      for (const o of group.children) {
-        const { role, all } = o.userData;
-        if (role === 'fine') o.visible = off < 42;
-        else if (role === 'plain') o.visible = off >= 42;
-        else if (role === 'thin') {
-          const n = Math.ceil(all * clamp((THIN[1] - off * 0.85 + 8) / (THIN[1] - THIN[0]), 0, 1) ** 2);
-          (o as THREE.InstancedMesh).count = n;
-          o.visible = n > 0;
-        }
+      if (piece.each || (piece.matrices && typeof piece.shape === 'number')) {
+        const bunch = crowds.bunch(piece);
+        crowds.add(bunch);
+        part.shared.push(bunch);
+      } else if (piece.cells) {
+        const lump = crowds.slabs.add(piece, part.at.from ?? 0);
+        crowds.add(lump);
+        part.shared.push(lump);
+      } else {
+        part.group.add(unpack(piece));
+        part.solid = undefined;
       }
+      if (this.waiting[0]?.key !== key) this.sort(s);
     }
     return this.all && !this.waiting.length;
   }
@@ -108,7 +108,8 @@ export class Land {
     }
   }
 
-  private free(group: THREE.Group) {
+  private free({ group, shared }: Part) {
+    for (const b of shared) crowds.remove(b);
     group.removeFromParent();
     for (const o of group.children) (o.userData.free as () => void)();
   }
@@ -116,7 +117,7 @@ export class Land {
   dispose() {
     ask({ id: this.id, stop: true });
     lands.delete(this.id);
-    for (const { group } of this.parts.values()) this.free(group);
+    for (const part of this.parts.values()) this.free(part);
     this.parts.clear();
     this.waiting = [];
     this.root.removeFromParent();

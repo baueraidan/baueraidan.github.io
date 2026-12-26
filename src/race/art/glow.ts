@@ -3,7 +3,7 @@ import { air } from './air';
 import { FADE, share } from './kit';
 
 /** Light in the air and pools of it on the ground: soft discs, added to what's behind them. */
-export const glows = () => share(new THREE.ShaderMaterial({
+export const glows = () => share(Object.assign(new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
   uniforms: { lamps: air.lamps },
@@ -15,7 +15,7 @@ export const glows = () => share(new THREE.ShaderMaterial({
     void main(){ float r=length(q); float a=r<.18?mix(1.,.56,r/.18):r<.45?mix(.56,.19,(r-.18)/.27):mix(.19,0.,min((r-.45)/.55,1.)); gl_FragColor=vec4(c,a*k);
     #include <colorspace_fragment>
     }`,
-}));
+}), { userData: { order: 1 } }));
 
 const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] as const;
 const tint = new THREE.Color();

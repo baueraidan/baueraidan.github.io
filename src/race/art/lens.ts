@@ -81,10 +81,10 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
       }`,
   });
   const lay = new THREE.ShaderMaterial({
-    uniforms: { ...depths, image: { value: raw.texture }, soft: { value: soft.texture }, rush: { value: 0 } },
+    uniforms: { ...depths, image: { value: raw.texture }, soft: { value: soft.texture }, rush: { value: 0 }, grey: { value: 0 }, flash: { value: 0 } },
     vertexShader: VERTEX,
     fragmentShader: `${READ}
-      uniform sampler2D image, soft; uniform float rush;
+      uniform sampler2D image, soft; uniform float rush, grey, flash;
       void main(){
         vec4 s = texture2D(soft, v);
         vec3 c = s.rgb;
@@ -94,7 +94,10 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
         }
         // Richer, and closing in a little at the edges with speed
         float l = dot(c, vec3(.2126, .7152, .0722));
-        c = max(mix(vec3(l), c, 1.1), 0.);
+        c = max(mix(vec3(l), c, 1.1 * (1. - grey)), 0.);
+        // With the colour gone, deeper darks and a breath of cold
+        c = mix(c, c * (.78 + .42 * smoothstep(0., .5, l)) * vec3(.95, 1., 1.07), grey * .8);
+        c += flash * (.35 + l) * vec3(1., .93, .8);
         vec2 q = v - .5;
         c *= 1. - rush * smoothstep(.12, .5, dot(q, q));
         gl_FragColor = vec4(c, 1.);
@@ -123,7 +126,7 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
       blur.uniforms.reach!.value = Math.min(w, h) * 0.0045;
     },
     /** `smear` is how many times the last frame's movement to smear over; `inside` takes the world to the car. */
-    draw(smear: number, rush: number, inside: THREE.Matrix4) {
+    draw(smear: number, rush: number, inside: THREE.Matrix4, grey = 0, flash = 0) {
       const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       depths.slope.value.set(tall * camera.aspect, tall);
       renderer.setRenderTarget(raw);
@@ -132,6 +135,8 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
       car.value.copy(inside);
       blur.uniforms.smear!.value = smear;
       lay.uniforms.rush!.value = rush;
+      lay.uniforms.grey!.value = grey;
+      lay.uniforms.flash!.value = flash;
       pass(shrink, small);
       pass(blur, soft);
       pass(lay, null);
