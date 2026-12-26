@@ -2,8 +2,9 @@
  * reads no input or clock, so it can be played by a bot. Distances in metres, times in
  * seconds, `s` is distance along the middle of the road and `x` is across it, right positive. */
 
-/** Add one whenever it gets harder or easier: best times are kept for each, so everyone starts afresh. */
-export const DIFFICULTY = 6;
+/** Add one whenever it gets harder or easier, or coins are worth more or less: best scores are kept for each, so
+ * everyone starts afresh. */
+export const DIFFICULTY = 7;
 
 /** Everything worth adjusting by feel. */
 export const TUNING = {
@@ -36,7 +37,7 @@ export const TUNING = {
     /** Within this long of the end, not drifting no longer pushes the car out. */
     exit: 0.5,
   },
-  /** One for each tier, then a ramp's, then a ramp's when already boosting. Faster is worth double, and the last of them triple, but nothing gets out of the way. */
+  /** One for each tier, then a ramp's, then a ramp's when already boosting. Coins are worth double in any of them, and triple in the last, but nothing gets out of the way. */
   boost: [{ time: 1, speed: 0.22 }, { time: 1.8, speed: 0.3 }, { time: 3, speed: 0.38 }, { time: 1.4, speed: 0.25 }, { time: 3.2, speed: 0.48 }],
   ramp: { length: 9, height: 1.7, width: 3.2, /** in the air */ time: 1.15, /** and with a flip */ flip: 1.5, gravity: 14, /** aside, off the side of one */ shove: 6 },
   /** A lorry with its bed let down behind it, to be driven up and off over its cab: how long and wide the bed is, how
@@ -162,7 +163,7 @@ export type Coin = { s: number; x: number; y: number };
 export type Event =
   | { type: 'drift' | 'short' | 'bump' | 'scrape' | 'ramp' | 'flip' | 'land' }
   | { type: 'tier'; tier: number }
-  | { type: 'coin'; coin: Coin }
+  | { type: 'coin'; coin: Coin; worth: number }
   | { type: 'boost'; tier: number }
   | { type: 'crash'; why: string };
 
@@ -727,7 +728,7 @@ export class Game {
   /** Speed across the road. */
   vx = 0;
   y = 0;
-  /** Coins picked up. */
+  /** What the coins picked up come to. */
   coins = 0;
   time = 0;
   over = false;
@@ -824,13 +825,23 @@ export class Game {
     this.collide();
   }
 
+  /** What a coin's worth just now: going faster has to pay. */
+  get worth() {
+    return this.boost <= 0 ? 1 : this.boostTier === 4 ? 3 : 2;
+  }
+
+  /** About where it'll be when the boost runs out. */
+  get reach() {
+    return this.boost > 0 ? this.s + this.boost * baseSpeed(this.s) * (1 + T.boost[this.boostTier]!.speed) : -Infinity;
+  }
+
   private collect() {
     const { wide, high, along } = T.coins;
     this.road.coins = this.road.coins.filter((c) => {
       if (c.s < this.s - 12) return false;
       if (Math.abs(c.s - this.s) > along || Math.abs(c.x - this.x) > wide || Math.abs(c.y - this.y) > high) return true;
-      this.coins++;
-      this.events.push({ type: 'coin', coin: c });
+      this.coins += this.worth;
+      this.events.push({ type: 'coin', coin: c, worth: this.worth });
       return false;
     });
   }

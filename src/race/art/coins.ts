@@ -8,8 +8,23 @@ const RINGS = 14;
 const R = 0.62;
 /** Seconds for one to be taken in. */
 const TAKEN = 0.34;
+/** How much bigger one is for being worth more. */
+const SIZE = [1, 1.12, 1.26];
+/** Seconds for one to turn into a better kind, or back to a worse, and how far through that its colour goes. */
+const [BETTER, WORSE, SWAP] = [0.36, 0.24, 0.3];
+/** How fast the change runs up the road ahead of the car. */
+const SPREAD = 420;
 
-type Taken = { x: number; up: number; s: number; age: number };
+type Taken = { x: number; up: number; s: number; age: number; kind: number };
+/** 0 for gold, 1 for blue, 2 for pink: one less than it's worth. */
+type Kind = { now: number; was: number; since: number };
+export type Boost = { worth: number; /** seconds of it */ left: number; /** where it'll run out */ reach: number };
+
+// Gold, blue or pink, from its dark parts to its light
+const TINT = `vec3 kindTint(float k,float t){
+  vec3 g=mix(vec3(.72,.24,.005),vec3(1.,.66,.1),t), b=mix(vec3(0.,.13,.75),vec3(.3,.93,1.),t), p=mix(vec3(.5,.01,.55),vec3(1.,.42,.86),t);
+  return k<.5?mix(g,b,k*2.):mix(b,p,k*2.-1.);
+}`;
 
 /** A gold coin: a raised rim, and a star on each face. */
 function shape() {
@@ -43,6 +58,9 @@ export class Coins {
   private dark: THREE.InstancedMesh;
   private rings: THREE.InstancedMesh;
   private taken: Taken[] = [];
+  private kinds = new WeakMap<Coin, Kind>();
+  private left = 0; // of the boost
+  private began = { s: 0, time: -Infinity };
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private spin = new THREE.Quaternion();
@@ -51,56 +69,91 @@ export class Coins {
   private up = new THREE.Vector3(0, 1, 0);
 
   constructor() {
-    this.gold = new THREE.InstancedMesh(shape(), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.3, emissive: '#b86a00', emissiveIntensity: 0.45, envMapIntensity: 1.1 }), MANY);
+    const metal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.3, emissive: '#b86a00', emissiveIntensity: 0.45, envMapIntensity: 1.1 });
+    // Each one's own colour isn't a colour but its kind, and how pale it's flashing. Gold is left just as it's modelled.
+    metal.onBeforeCompile = (made) => {
+      made.vertexShader = made.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vKind;').replace('#include <color_vertex>', 'vColor.rgb=color.rgb; vKind=vec3(instanceColor.rg,smoothstep(.25,.67,color.g));');
+      made.fragmentShader = made.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vKind;\n${TINT}`)
+        .replace('#include <color_fragment>', 'float kinder=min(vKind.x*2.,1.); vec3 tint=mix(vColor.rgb,kindTint(vKind.x,vKind.z),kinder); diffuseColor.rgb=mix(tint,vec3(1.),vKind.y*.55);')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=mix(totalEmissiveRadiance,tint*.42,kinder)+vKind.y*.28;');
+    };
+    this.gold = new THREE.InstancedMesh(shape(), metal, MANY);
     const flat = (fragment: string, more: THREE.ShaderMaterialParameters, count: number) => new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, ...more,
-      vertexShader: 'varying vec2 q; varying float k; void main(){ q=position.xy; k=instanceColor.r; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec2 q; varying float k; void main(){ float r=length(q); ${fragment}\n#include <colorspace_fragment>\n}`,
+      vertexShader: 'varying vec2 q; varying vec3 k; void main(){ q=position.xy; k=instanceColor; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }',
+      fragmentShader: `varying vec2 q; varying vec3 k; ${TINT} void main(){ float r=length(q); ${fragment}\n#include <colorspace_fragment>\n}`,
     }), count);
-    this.dark = flat('gl_FragColor=vec4(.01,.013,.05,smoothstep(1.,.15,r)*.55*k);', { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, MANY);
-    this.rings = flat('float a=smoothstep(.62,.86,r)*smoothstep(1.,.88,r)+smoothstep(.9,0.,r)*.35; gl_FragColor=vec4(mix(vec3(1.,.62,.12),vec3(1.,.93,.62),a)*a*k,1.);', { blending: THREE.AdditiveBlending }, RINGS);
-    const white = new THREE.Color('#fff');
-    for (const o of [this.dark, this.rings]) for (let i = 0; i < o.count; i++) o.setColorAt(i, white);
+    this.dark = flat('gl_FragColor=vec4(.01,.013,.05,smoothstep(1.,.15,r)*.55*k.r);', { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, MANY);
+    this.rings = flat(`float a=mix(smoothstep(.62,.86,r)*smoothstep(1.,.88,r)+smoothstep(.9,0.,r)*.35,pow(max(1.-r,0.),1.6)*1.5,k.b);
+      vec3 c=k.g<.01?mix(vec3(1.,.62,.12),vec3(1.,.93,.62),a):mix(kindTint(k.g,.8),mix(kindTint(k.g,1.),vec3(1.),.4),a); gl_FragColor=vec4(c*a*k.r,1.);`, { blending: THREE.AdditiveBlending }, MANY);
+    const none = new THREE.Color(0, 0, 0);
     for (const o of [this.dark, this.gold, this.rings]) {
+      for (let i = 0; i < o.count; i++) o.setColorAt(i, none);
+      o.instanceColor!.setUsage(THREE.DynamicDrawUsage);
       o.frustumCulled = false;
       o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.root.add(o);
     }
   }
 
-  take({ s, x, y }: Coin) {
-    this.taken.unshift({ s, x, up: y, age: 0 });
+  take({ s, x, y }: Coin, worth: number) {
+    this.taken.unshift({ s, x, up: y, age: 0, kind: worth - 1 });
     this.taken.length = Math.min(this.taken.length, RINGS);
   }
 
   clear() {
     this.taken = [];
+    this.left = 0;
+    this.began.time = -Infinity;
   }
 
-  /** `place` puts a point on the road, `room` how big there's room for one to be, 0 to 1, and `car` is where the car is. */
-  step(dt: number, time: number, s: number, coins: readonly Coin[], place: (s: number, d: number, y: number, out: THREE.Vector3) => THREE.Vector3, heading: (s: number) => number, room: (c: Coin) => number, car: THREE.Vector3, eye: THREE.Quaternion) {
+  /** What one is just now. In a boost they change one after another from the car on, as far as it'll last: any past
+   * that would only change back. */
+  private kind(c: Coin, time: number, { worth, reach }: Boost) {
+    let k = this.kinds.get(c);
+    if (!k) this.kinds.set(c, (k = { now: 0, was: 0, since: -Infinity }));
+    // A little give, or one right at the end could go to and fro
+    const next = c.s > reach + (k.now ? 4 : 1) ? 0 : time > this.began.time + Math.max(c.s - this.began.s, 0) / SPREAD ? worth - 1 : k.now;
+    if (next !== k.now) [k.was, k.now, k.since] = [k.now, next, time];
+    return k;
+  }
+
+  /** `place` puts a point on the road, `room` how big there's room for one to be, 0 to 1, `car` is where the car is, and `calm` for no flashing. */
+  step(dt: number, time: number, s: number, coins: readonly Coin[], place: (s: number, d: number, y: number, out: THREE.Vector3) => THREE.Vector3, heading: (s: number) => number, room: (c: Coin) => number, car: THREE.Vector3, eye: THREE.Quaternion, boost: Boost, calm: boolean) {
     const { m, q, spin, p, size, up, gold, dark, rings } = this;
     const shade = new THREE.Color();
     const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-    let [n, k] = [0, 0];
+    if (boost.left > this.left + 0.05) this.began = { s, time };
+    this.left = boost.left;
+    let [n, k, r] = [0, 0, 0];
     for (const c of coins) {
       if (n >= MANY - RINGS) break;
       if (c.s < s - 14 || c.s > s + 230) continue;
       // Growing out of the distance, one after another in a wave
       const near = smooth(s + 230 - c.s, 0, 60) * room(c);
       if (near < 0.01) continue;
-      const wave = time * 3.6 - c.s * 0.11;
+      const kind = this.kind(c, time, boost), better = kind.now > kind.was;
+      const f = Math.min((time - kind.since) / (better ? BETTER : WORSE), 1);
+      // Better: a whole turn more, a flash and a swell. Worse: half a turn, and it only shrinks.
+      const swell = lerp(SIZE[kind.was]!, SIZE[kind.now]!, smooth(f, 0, 0.6)) * (1 + (better ? 0.38 : -0.12) * Math.sin(Math.PI * f));
+      const flash = better && !calm ? Math.max(1 - Math.abs(f - SWAP) / SWAP, 0) : 0, shows = f < SWAP ? kind.was : kind.now;
+      const wave = time * 3.6 - c.s * 0.11 + (1 - (1 - f) ** 3) * Math.PI * (better ? 2 : 1);
       const high = c.y + 0.98 + Math.sin(wave * 0.8) * 0.07;
       q.setFromAxisAngle(up, -heading(c.s)).multiply(spin.setFromAxisAngle(up, wave));
-      gold.setMatrixAt(n, m.compose(place(c.s, c.x, high, p), q, size.setScalar(near + 0.001)));
-      n++;
+      gold.setMatrixAt(n, m.compose(place(c.s, c.x, high, p), q, size.setScalar(near * swell + 0.001)));
+      gold.setColorAt(n++, shade.setRGB(shows / 2, flash, 0));
+      if (shows || flash) {
+        // A soft glow round it, small enough to clear the road
+        rings.setMatrixAt(r, m.compose(p, eye, size.setScalar(near * 0.97)));
+        rings.setColorAt(r++, shade.setRGB((0.45 + 0.25 * shows + flash * 0.4) * near, shows / 2, 1));
+      }
       if (c.y > 0.3) continue;
       // Thinner as it turns its edge
       q.setFromAxisAngle(up, -heading(c.s)).multiply(spin).multiply(flat);
       dark.setMatrixAt(k, m.compose(place(c.s, c.x, 0.05, p), q, size.set(0.68 * near, 0.26 * near, 1)));
       dark.setColorAt(k++, shade.setScalar(near));
     }
-    let r = 0;
     for (const t of this.taken) {
       t.age += dt;
       const f = t.age / TAKEN;
@@ -109,10 +162,11 @@ export class Coins {
       const hop = Math.sin(Math.min(f * 1.2, 1) * Math.PI) * 0.75;
       p.copy(car);
       p.y += 0.2 + hop;
-      gold.setMatrixAt(n++, m.compose(p, q.setFromAxisAngle(up, t.age * 25), size.setScalar(lerp(0.8, 0, smooth(f, 0.35, 0.95)))));
+      gold.setColorAt(n, shade.setRGB(t.kind / 2, 0, 0));
+      gold.setMatrixAt(n++, m.compose(p, q.setFromAxisAngle(up, t.age * 25), size.setScalar(SIZE[t.kind]! * lerp(0.8, 0, smooth(f, 0.35, 0.95)))));
       p.y = car.y + 0.1;
       rings.setMatrixAt(r, m.compose(p, eye, size.setScalar(0.5 + 1.05 * (1 - (1 - f) ** 3))));
-      rings.setColorAt(r++, shade.setScalar((1 - f) ** 2 * 0.45));
+      rings.setColorAt(r++, shade.setRGB((1 - f) ** 2 * 0.45, t.kind / 2, 0));
     }
     this.taken = this.taken.filter((t) => t.age < TAKEN);
     [gold.count, dark.count, rings.count] = [n, k, r];

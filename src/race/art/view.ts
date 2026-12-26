@@ -44,7 +44,8 @@ const FEEL = [
   { wide: 12, open: 0.014, color: '#6ff0c0', and: '#8fc8ff' },
   { wide: 23, open: 0.028, color: '#ffcf3a', and: '#ff7ad0' },
 ] as const;
-const GOLD = ['#ffd24a', '#fff0a8', '#ffab2e'].map((c) => new THREE.Color(c));
+/** The glints off a coin that's worth one, two and three. */
+const GLINTS = [['#ffd24a', '#fff0a8', '#ffab2e'], ['#3fd0ff', '#d8fbff', '#2b8cff'], ['#ff6ee0', '#ffe0fa', '#c04bff']].map((l) => l.map((c) => new THREE.Color(c)));
 const COLORS = FEEL.map((f) => [f.color, f.color, f.and, '#fff6dc'].map((c) => new THREE.Color(c)));
 
 const MANY = 520;
@@ -335,9 +336,9 @@ export class View {
     if (!this.still.matches) this.jolting = Math.max(this.jolting, by);
   }
 
-  /** A coin's been picked up: it's drawn into the car with a glint of gold. */
-  collect(coin: Coin) {
-    this.coins.take(coin);
+  /** A coin's been picked up: it's drawn into the car with a glint of its colour. */
+  collect(coin: Coin, worth: number) {
+    this.coins.take(coin, worth);
     const { random: r, pivot } = this;
     const [p, v] = [new THREE.Vector3(), new THREE.Vector3()];
     const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(pivot.quaternion).multiplyScalar(50);
@@ -346,11 +347,12 @@ export class View {
       const side = i % 2 ? 1 : -1;
       p.set(side * (0.95 + r() * 0.2), -0.3 + r() * 0.9, -1.2 + r()).applyMatrix4(pivot.matrixWorld);
       v.set(side * (2.4 + r() * 3), 1 + r() * 2, 0).applyQuaternion(pivot.quaternion).add(ahead);
-      this.magic.star(p, v, GOLD[i % 3]!, i > 1 ? 0.19 + r() * 0.17 : 0.5 + r() * 0.15, 0.26 + r() * 0.22);
+      this.magic.star(p, v, GLINTS[worth - 1]![i % 3]!, i > 1 ? 0.19 + r() * 0.17 : 0.5 + r() * 0.15, 0.26 + r() * 0.22);
     }
   }
 
-  private scatter({ road, s, x, y, over }: Game, dt: number) {
+  private scatter(game: Game, dt: number) {
+    const { road, s, x, y, over } = game;
     const nose = new THREE.Vector3();
     this.world!.place(s + 0.8, x, y + 1.05, nose);
     this.coins.step(dt, this.time, s, road.coins, (s, d, y, out) => this.world!.place(s, d, y, out), (s) => road.at(s).h, (c) => {
@@ -358,7 +360,7 @@ export class View {
       let size = 1;
       if (!over) for (const v of road.traffic) if (!(v.haul && c.y > clamp((c.s - v.s + v.length / 2) / TUNING.haul.length, 0, 1) * TUNING.haul.height - 0.3) && Math.abs(v.x - c.x) < v.width / 2 + 0.9 && c.y < v.height + 0.3) size = Math.min(size, smooth(Math.abs(v.s - c.s) - v.length / 2, 1, 7));
       return size;
-    }, nose, this.camera.quaternion);
+    }, nose, this.camera.quaternion, { worth: game.worth, left: game.boost, reach: game.reach }, this.still.matches);
     if (!this.ready) this.coins.warm();
   }
 

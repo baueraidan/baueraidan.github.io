@@ -30,7 +30,7 @@ const description = 'An endless race along a cliffside road. How far can you get
     <div class="score" data-score role="img" aria-label="Coins: 0">
       {['white', 'gold'].map((tone) => (
         <div class={tone}>
-          {[10, 10, 10, 0].map((n) => (
+          {[10, 10, 10, 10, 0].map((n) => (
             <span class="place"><span class="strip" style={`transform:translateY(${(-100 / 11) * n}%)`}>{[...'0123456789'].map((d) => <b>{d}</b>)}<b /></span></span>
           ))}
         </div>
@@ -67,7 +67,7 @@ const description = 'An endless race along a cliffside road. How far can you get
   .score, .best { position: absolute; pointer-events: none; font-variant-numeric: tabular-nums; font-family: 'Race Arcade', system-ui, sans-serif; color: #fff; letter-spacing: 0.02em; -webkit-text-stroke: 0.1em #14233c; paint-order: stroke fill; }
   .score { inset: calc(env(safe-area-inset-top) + 14px) 0 auto; font-size: 3rem; line-height: 1; transform-origin: 50% 0; transition: scale 0.35s cubic-bezier(0.3, 1.5, 0.5, 1), translate 0.35s; }
   /* Every digit there might be: see score.ts. Room is left round each for its outline. */
-  .score > div { position: absolute; top: -0.1em; left: calc(50% - 4 * 0.61em / 2); display: flex; width: calc(4 * 0.61em); will-change: transform; transform: translateX(-37.5%); }
+  .score > div { position: absolute; top: -0.1em; left: calc(50% - 5 * 0.61em / 2); display: flex; width: calc(5 * 0.61em); will-change: transform; transform: translateX(-40%); }
   .score > .gold { color: #ffe27a; opacity: 0; will-change: transform, opacity; }
   .place { position: relative; width: 0.61em; height: 1.2em; margin: 0; overflow: visible; clip-path: inset(0 -0.1em); }
   .strip { position: absolute; inset: 0 -0.1em auto; will-change: transform; }

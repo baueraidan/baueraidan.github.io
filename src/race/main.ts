@@ -41,7 +41,7 @@ const write = (el: HTMLElement, text: string) => {
 const JOLTS: Partial<Record<Event['type'], number>> = { tier: 0.3, ramp: 0.4, flip: 0.9, land: 0.5, bump: 0.8, scrape: 0.6, crash: 1.2 };
 function hear(e: Event) {
   if (e.type === 'coin') {
-    view.collect(e.coin);
+    view.collect(e.coin, e.worth);
     // The number jumps for each
     if (!still.matches) score.pop();
     return;
