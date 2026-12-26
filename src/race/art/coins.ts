@@ -63,6 +63,7 @@ export class Coins {
     for (const o of [this.dark, this.rings]) for (let i = 0; i < o.count; i++) o.setColorAt(i, white);
     for (const o of [this.dark, this.gold, this.rings]) {
       o.frustumCulled = false;
+      o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.root.add(o);
     }
   }

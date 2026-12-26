@@ -74,11 +74,13 @@ export const TUNING = {
     first: 2600, rest: [2, 4], shut: [1.3, 4], apart: [2.8, 1.75], ahead: [2.1, 1.3],
     /** Their speed as a share of the car's. */
     speed: 0.5,
+    /** How far short of the paint what shuts this side stops, and how much of the car can catch it without that being the end. */
+    short: 0.5, clip: 1.1,
     /** Chances, at first and at the hardest: the far lane being the clear one, a car in the clear lane before the next, two in a row. */
     far: [0, 0.45], between: [0, 0.8], pair: [0, 0.5],
   },
-  /** Metres between coins, how many to a run of them, and how many are left out before the next. How near counts, across and up. */
-  coins: { apart: 8, run: [5, 11], rest: [4, 10], wide: 1.5, high: 1.9 },
+  /** Metres between coins, how many to a run of them, and how many are left out before the next. How near counts: across, up and along. A little more than it looks. */
+  coins: { apart: 8, run: [5, 11], rest: [4, 10], wide: 2, high: 2.3, along: 2.6 },
   /** Seconds the outer barrier holds. */
   barrier: 0.8,
 } as const;
@@ -144,6 +146,8 @@ const approach = (from: number, to: number, by: number) => (from < to ? Math.min
 
 type Bend = { start: number; end: number; k: number };
 const STEP = 2;
+/** How the first run after loading starts. If this or anything near the start changes, so must public/race/*.avif. */
+const OPENING = 5;
 export const TREE = 1;
 
 /** The same numbers every time for the same seed. */
@@ -178,9 +182,13 @@ export class Road {
   private hills: number;
   private random: () => number;
 
-  constructor(random: () => number) {
-    this.random = random;
-    this.hills = random() * 1000;
+  private rest: (() => number) | null = null;
+
+  /** With `known`, the first section is always the same, and only what comes after is new. */
+  constructor(random: () => number, known = false) {
+    this.random = known ? seeded(OPENING) : random;
+    if (known) this.rest = random;
+    this.hills = this.random() * 1000;
     this.points.push({ x: 0, z: this.first, h: 0 });
   }
 
@@ -355,7 +363,7 @@ export class Road {
           this.way.push({ s: middle, x: -LANE });
         } else if (was === clear) this.facing(middle, clear ? 0 : 1, hard);
       }
-      this.blocks.push({ s, from: -ROAD_HALF, to: ROAD_HALF, kind, length, ramp: null, open: ONCOMING[clear]!, beside: false });
+      this.blocks.push({ s, from: M.short - ROAD_HALF, to: ROAD_HALF, kind, length, ramp: null, open: ONCOMING[clear]!, beside: false });
       this.way.push({ s: s - length / 2 - 14, x: ONCOMING[clear]! }, { s: s + length / 2 + 6, x: ONCOMING[clear]! });
       const by = s + (random() - 0.5) * (length + 8);
       this.facing(by, clear ? 0 : 1, hard);
@@ -436,8 +444,9 @@ export class Road {
 
   /** A stretch with a few things on it, then a corner to drift. */
   private section() {
-    const { random } = this;
     const n = this.sections++;
+    if (n && this.rest) [this.random, this.rest] = [this.rest, null];
+    const { random } = this;
     const from = this.built;
     const v = baseSpeed(from);
     const hard = hardness(from);
@@ -579,13 +588,13 @@ export class Game {
   private vy = 0;
   private airborne = false;
 
-  /** Which road it is: the same number lays the same one. */
+  /** Which road it is: the same number lays the same one. Below zero they all start alike. */
   readonly seed: number;
 
   constructor(controls: Controls, random: (() => number) | null = null, seed = Math.floor(Math.random() * 1e9)) {
     this.seed = seed;
     this.controls = controls;
-    this.road = new Road(random ?? seeded(seed));
+    this.road = new Road(random ?? seeded(seed), !random && seed < 0);
     this.road.extend(-40, 1100);
     this.move();
   }
@@ -640,10 +649,10 @@ export class Game {
   }
 
   private collect() {
-    const { wide, high } = T.coins;
+    const { wide, high, along } = T.coins;
     this.road.coins = this.road.coins.filter((c) => {
       if (c.s < this.s - 12) return false;
-      if (Math.abs(c.s - this.s) > 2.2 || Math.abs(c.x - this.x) > wide || Math.abs(c.y - this.y) > high) return true;
+      if (Math.abs(c.s - this.s) > along || Math.abs(c.x - this.x) > wide || Math.abs(c.y - this.y) > high) return true;
       this.coins++;
       this.events.push({ type: 'coin', coin: c });
       return false;
@@ -866,17 +875,18 @@ export class Game {
       const over = Math.min(this.x + CAR.width / 2 - o.from, o.to - this.x + CAR.width / 2);
       if (o.kind === 'rocks' || o.kind === 'fallen') {
         if (over <= 0) continue;
-        if (over > 0.6) return this.crash(o.kind === 'rocks' ? 'Hit rocks' : 'Hit a tree');
-        // Clipped, and thrown off to the way past
-        this.x = o.from - CAR.width / 2 - 0.05;
+        if (over > T.meet.clip) return this.crash(o.kind === 'rocks' ? 'Hit rocks' : 'Hit a tree');
+        // Clipped, and thrown off to the way past: quickly, but not all at once
+        const past = o.from - CAR.width / 2 - 0.05;
+        this.x = Math.max(past, this.x - 0.13);
         this.vx = -7;
-        this.aim = this.x - 0.7;
+        this.aim = past - 0.7;
         if (!o.beside) this.events.push({ type: 'bump' });
         o.beside = true;
         this.slow = Math.max(this.slow, 0.5);
         continue;
       }
-      if (over > (tree ? 0.6 : CAR.width * 0.5) && !(tree && o.beside)) {
+      if (over > (tree ? 0.6 : o.ramp ? CAR.width * 0.5 : T.meet.clip) && !(tree && o.beside)) {
         this.fell = !tree;
         return this.crash(tree ? 'Hit a tree' : 'Fell in a hole');
       }

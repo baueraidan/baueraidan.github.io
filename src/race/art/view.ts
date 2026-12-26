@@ -250,21 +250,42 @@ export class View {
       far.traverse((m) => m instanceof THREE.Mesh && (m.material = (m.material as THREE.Material).userData.far ?? m.material));
       some.push(far);
     }
-    this.warm.add(...some, specks());
+    this.warm.add(...some, ...specks().children);
     this.warm.traverse((o) => ((o.frustumCulled = false), (o.visible = true)));
     this.warm.position.y = -500;
-    scene.add(this.warm);
 
     this.lens = lens(renderer, scene, this.camera, { from: 75, to: 330 });
     this.resize();
     // All made at once, off to the side, and not each as it's first come across. Checking on them would mean waiting
     renderer.debug.checkShaderErrors = import.meta.env.DEV;
     renderer.setRenderTarget(this.lens.raw);
-    void renderer.compileAsync(scene, this.camera).then(() => (this.able = true));
+    renderer.compile(scene, this.camera);
+    this.lens.prepare();
+    renderer.setRenderTarget(this.lens.raw);
+    void renderer.compileAsync(this.warm, this.camera, scene).then(() => (this.made = true));
     renderer.setRenderTarget(null);
   }
-  /** Whether what it draws with has been made. */
-  private able = false;
+  /** Whether what's in sight at the start can be drawn: it's shown as soon as it can. */
+  private able: boolean | null = false;
+  /** Whether everything else can be too, and then whether it has been. Until then a run would falter. */
+  private made = false;
+  ready = false;
+
+  /** Draws a few more of the things that aren't about yet, out of sight, or with `hurry` a lot more. */
+  heat(hurry: boolean) {
+    if (this.ready || !this.made || !this.begun) return;
+    if (!this.warm.parent) this.scene.add(this.warm);
+    this.frames = 0;
+    for (const o of this.warm.children.slice(0, this.heated)) this.warm.remove(o);
+    if (!this.warm.children.length) {
+      this.warm.removeFromParent();
+      this.ready = true;
+      return;
+    }
+    this.heated = hurry ? 40 : 8;
+    this.warm.children.forEach((o, i) => (o.visible = i < this.heated));
+  }
+  private heated = 0;
   private adapt: boolean;
 
   resize() {
@@ -311,7 +332,7 @@ export class View {
       for (const v of road.traffic) if (Math.abs(v.x - c.x) < v.width / 2 + 0.7) up = Math.max(up, (v.height + 0.25) * (1 - smooth(Math.abs(v.s - c.s) - v.length / 2, 0.6, 5)));
       return over ? 0 : up;
     }, nose, this.camera.quaternion);
-    if (this.warm.parent) this.coins.warm();
+    if (!this.ready) this.coins.warm();
   }
 
   private lay(game: Game) {
@@ -338,7 +359,9 @@ export class View {
     this.wreck = null;
     this.loose.clear();
     this.mine.reset();
-    this.ended = this.slide = this.lean = this.roll = this.pitch = this.wide = this.push = this.open = this.lift = this.side = this.sway = this.swing = this.gone = this.was = 0;
+    // Where it settles, so that it starts there
+    this.ended = this.slide = this.lean = this.roll = this.pitch = this.push = this.open = this.lift = this.side = this.sway = this.swing = this.gone = this.was = 0;
+    this.wide = this.still.matches ? 0.5 : 2;
   }
 
   /** Whether everything in sight has been made. */
@@ -352,7 +375,15 @@ export class View {
       dt = this.crash(game, dt);
     }
     const done = this.world!.update(game.s, !this.begun);
-    if (!this.able) return false;
+    if (!this.able) {
+      if (done && this.able === false) {
+        this.able = null;
+        this.renderer.setRenderTarget(this.lens.raw);
+        void this.renderer.compileAsync(this.scene, this.camera).then(() => (this.able = true));
+        this.renderer.setRenderTarget(null);
+      }
+      return false;
+    }
     this.travel(game);
     this.drive(game, dt);
     this.others(game);
@@ -360,19 +391,18 @@ export class View {
     crowds.update(this.camera, game.s);
     this.beyond(game);
     this.air(game, dt);
-    this.puffs.step(dt, !!this.warm.parent);
+    this.puffs.step(dt, !this.begun);
     this.scatter(game, dt);
     if (this.begun) this.bits.step(dt, this.camera.position, (p) => this.ground(game, p));
     this.renderer.info.reset();
     this.pivot.updateMatrixWorld();
     // Before the first run, whatever isn't about just now is drawn along with the rest
     const hidden: THREE.Object3D[] = [];
-    if (done && this.warm.parent) this.scene.traverse((o) => void (o.visible || ((o.visible = true), hidden.push(o))));
+    if (done && !this.ready && !this.begun) this.scene.traverse((o) => void (o.visible || ((o.visible = true), hidden.push(o))));
     // The shutter's open for so long whatever the frame rate.
     this.lens.draw(dt && !this.still.matches && !game.over ? this.open / Math.max(dt, 0.004) : 0, this.still.matches ? 0 : clamp(this.wide / 34, 0, 1) * 0.42 + (this.wreck ? 0.3 * smooth(this.ended, 0, 1) : 0), this.pivot.matrixWorld.clone().invert(), this.wreck ? smooth(this.ended, 0.05, 1.2) * 0.86 : 0, this.wreck && !this.still.matches ? Math.exp(-this.ended * 11) * 0.45 : 0);
     for (const o of hidden) o.visible = false;
     if (done) this.begun = true;
-    if (this.begun) this.warm.removeFromParent();
     return done;
   }
 
@@ -814,7 +844,7 @@ export class View {
     one.instanceColor!.needsUpdate = true;
 
     const show = this.still.matches || !game.s ? 0 : Math.max(game.boostLevel * (game.boostTier === 4 ? 1 : 0.7), 0.22 + clamp((game.speed - 52) / 40, 0, 1) * 0.2);
-    this.streaks.visible = (show > 0.05 && !game.over) || !!this.warm.parent;
+    this.streaks.visible = (show > 0.05 && !game.over) || !this.begun;
     if (!this.streaks.visible) return;
     (this.streaks.material as THREE.MeshBasicMaterial).opacity = 0.5 * show;
     this.lines.forEach((l, i) => {

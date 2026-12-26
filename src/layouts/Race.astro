@@ -26,11 +26,26 @@ const description = 'An endless race along a cliffside road. How far can you get
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
+    {/* The first thing the game draws, from the same place, so there's nothing to wait for that shows. If the road's
+        start, the car or the light changes, so must these: see OPENING in game.ts. */}
+    <picture data-still>
+      <source media="(max-aspect-ratio: 65/100)" srcset="/race/phone.avif" />
+      <source media="(max-aspect-ratio: 80/100)" srcset="/race/tall.avif" />
+      <img src="/race/wide.avif" alt="" fetchpriority="high" decoding="sync" draggable="false" />
+    </picture>
     <canvas data-road aria-label="One More Run, a racing game. Arrow keys: left and right steer, and held into a corner, drift."></canvas>
-    <p class="score" data-score aria-label="Coins">0</p>
+    <div class="score" data-score role="img" aria-label="Coins: 0">
+      {['white', 'gold'].map((tone) => (
+        <div class={tone}>
+          {[10, 10, 10, 0].map((n) => (
+            <span class="place"><span class="strip" style={`transform:translateY(${(-100 / 11) * n}%)`}>{[...'0123456789'].map((d) => <b>{d}</b>)}<b /></span></span>
+          ))}
+        </div>
+      ))}
+    </div>
     <p class="best" data-best aria-label="Best"></p>
     <script>
-      import '../race/main';
+      import '../race/start';
     </script>
   </body>
 </html>
@@ -38,15 +53,26 @@ const description = 'An endless race along a cliffside road. How far can you get
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #8fc4f0; }
+  /* The same again, tiny, for until that comes */
+  body { background: url('data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAOaADAAQAAAABAAAAGgAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAGgA5AwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMABwcHBwcHDAcHDBEMDAwRFxEREREXHhcXFxcXHiQeHh4eHh4kJCQkJCQkJCsrKysrKzIyMjIyODg4ODg4ODg4OP/bAEMBCQkJDg0OGQ0NGTsoISg7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7O//dAAQABP/aAAwDAQACEQMRAD8ALprmGJ3hY9M8c9Kja5vZY0W2cBm5Jxg/T8avCZieIWY+hIB/rU2yUKHkjEefXmvm3QlNpzppnqYfFSp9f1M2x1G+tbgSEFJU4JzjOOcfjXXS3CajP9tmRZjgYbnOB+PasH5FPmT9uQQOc/jTIbyWAFYAEByelepl6r0pOUNF6izStRxUY88dUdK1xHJGYjECjHJU9M+pqK58VX8cf2eJ9iRnbhAAAB+HArON/wCfHsCDDcsOhI74ql9ujiUKLaQMBzgjBznqT1HrWuLxtZrlSbscWFw1OL5m0v6/Ehv5rjUpd2ozsN3+r3ISCvc9sZPpVP8Asu0/57f+ON/jUt1rc+YxbKQVLEnA3dscioP+Eh1L+7+rV4co4mdpO/3r9Ueu8fSpvkjJK3l/kf/Q6OKGQn/V4UcjPbHXv/M1m3V6WYwRchSdzfwr7cdT7D9KNbJEEmD04FUJAFSFV4HlKce56/nXPRgpPU3m7IiLMepJPcnqax2OoG9DYl8rcOA4Cbfp1+tatPPQfjXoR93RHJUip/ELkZ6cZzjP9atJcPGpZjuUgqWxyM/3h/UVSb7tW7Hm5RTyGyCPUYrGrRjPc0TAQxplwoG/qwqX7Pbf89B+VVbAk3DqTkben4GrGBXh4mrOjLkvf1K5bbM//9k=') center / cover; }
+  @media (max-aspect-ratio: 80/100) { body { background-image: url('data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAHKADAAQAAAABAAAALAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgALAAcAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMABwcHBwcHDAcHDBEMDAwRFxEREREXHhcXFxcXHiQeHh4eHh4kJCQkJCQkJCsrKysrKzIyMjIyODg4ODg4ODg4OP/bAEMBCQkJDg0OGQ0NGTsoISg7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7O//dAAQAAv/aAAwDAQACEQMRAD8A6jwpqcOkPLbNApjnKgk4AHr+GKh1PRLJrgHS2Cq3JR2HH046e1chb/ad4SRsNg4GCeRXWWlxHffPjDg7XXGPmHWuTK8yq0ZuLPSzzK6VSKqUnf8APoJH4ej2AzOQ38QGP0pZPD0bOTbyYTsHHzfjirZEqMFydp6VFIWjbbK4B6jPpXvf2tLds+Z/s6LWiP/Qvx4b5piEwM8cn/8AXUAunViYiVzxnv8AjUDytIAX+U/3R/D/AIn/APVWZc6j9mfylgM2BkkMFwT25rHCYCENUtTTFYp2vLU6q21JwNrnL5JBbkfSke5mZy0gU56d+PxNYyscLJ/fUNj69vwqyktzj5Y1mHZiwU/Qg96mrh+X4Y3Xra35jhUb2lb8T//RYqMzBEGSeAKpTadaXDebMmW6ZyR/I1r2nWR+6xOR9cY/rVVeTz71vcTXcSOLZH8gwqAD6elJjPardodyzKehjY/98kEVVJ5oTDY//9k='); } }
   body { position: fixed; inset: 0; font: 500 1rem/1.4 system-ui, sans-serif; color: #1d2735; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none; opacity: 0; transition: opacity 0.5s; }
+  picture, canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  canvas { touch-action: none; opacity: 0; transition: opacity 0.4s; }
   canvas[data-laid] { opacity: 1; }
   @font-face { font-family: 'Race Arcade'; src: url('../assets/fonts/arcade.woff2') format('woff2'); font-display: block; }
-  p { position: absolute; pointer-events: none; font-variant-numeric: tabular-nums; font-family: 'Race Arcade', system-ui, sans-serif; color: #fff; letter-spacing: 0.02em; -webkit-text-stroke: 0.1em #14233c; paint-order: stroke fill; }
-  .score { inset: calc(env(safe-area-inset-top) + 14px) 0 auto; text-align: center; font-size: 3rem; line-height: 1; transform-origin: 50% 0; transition: scale 0.35s cubic-bezier(0.3, 1.5, 0.5, 1), translate 0.35s; }
+  .score, .best { position: absolute; pointer-events: none; font-variant-numeric: tabular-nums; font-family: 'Race Arcade', system-ui, sans-serif; color: #fff; letter-spacing: 0.02em; -webkit-text-stroke: 0.1em #14233c; paint-order: stroke fill; }
+  .score { inset: calc(env(safe-area-inset-top) + 14px) 0 auto; font-size: 3rem; line-height: 1; transform-origin: 50% 0; transition: scale 0.35s cubic-bezier(0.3, 1.5, 0.5, 1), translate 0.35s; }
+  /* Every digit there might be: see score.ts. Room is left round each for its outline. */
+  .score > div { position: absolute; top: -0.1em; left: calc(50% - 4 * 0.61em / 2); display: flex; width: calc(4 * 0.61em); will-change: transform; transform: translateX(-37.5%); }
+  .score > .gold { color: #ffe27a; opacity: 0; will-change: transform, opacity; }
+  .place { position: relative; width: 0.61em; height: 1.2em; margin: 0; overflow: visible; clip-path: inset(0 -0.1em); }
+  .strip { position: absolute; inset: 0 -0.1em auto; will-change: transform; }
+  .strip b { display: block; height: 1.2em; font-weight: inherit; line-height: 1.2em; text-align: center; letter-spacing: 0; }
   .best { inset: calc(env(safe-area-inset-top) + 66px) 0 auto; text-align: center; font-size: 1.25rem; line-height: 1; transition: translate 0.35s, opacity 0.35s; }
   body[data-state='over'] .score { scale: 1.9; translate: 0 14px; }
   body[data-state='over'] .best { translate: 0 62px; }
   .score[data-record] + .best { opacity: 0; }
-  .score[data-record] { color: #ffe27a; }
+  .score[data-record] > .gold { opacity: 1; }
 </style>

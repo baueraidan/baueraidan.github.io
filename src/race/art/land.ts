@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import type { Road } from '../game';
 import { Journey } from '../journey';
-import type { Ask } from './builder';
+import type { Ask, Told } from './builder';
 import { Crowds, type Bunch } from './crowd';
 import { unpack, type Piece } from './pack';
 import type { Lump } from './slab';
 import { SOLID, type Spot } from './world';
 
-type Told = { id: number; gone?: string[]; all?: number; key?: string; at?: Spot; pieces?: Piece[] };
 type Part = { group: THREE.Group; at: Spot; solid?: boolean; shared: (Bunch | Lump)[] };
 
 let worker: Worker | null = null;
@@ -15,8 +14,14 @@ let ids = 0;
 const lands = new Map<number, Land>();
 const ask = (a: Ask) => {
   if (!worker) {
-    worker = new Worker(new URL('./builder.ts', import.meta.url), { type: 'module' });
+    // The page may have started it already, on the first land
+    const start = globalThis.headStart;
+    worker = start?.builder ?? new Worker(new URL('./builder.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<Told>) => lands.get(data.id)?.hear(data);
+    if (start) {
+      for (const told of start.told.splice(0)) lands.get(told.id)?.hear(told);
+      if (a.id === 1 && a.seed === start.seed) return;
+    }
   }
   worker.postMessage(a);
 };

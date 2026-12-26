@@ -1,10 +1,12 @@
 import { DIFFICULTY, Game, LIMIT, type Controls, type Event } from './game';
 import { listen } from './input';
+import { Score } from './score';
 import { View } from './art/view';
 
 const find = <E extends HTMLElement>(name: string) => document.querySelector<E>(`[data-${name}]`)!;
 const canvas = find<HTMLCanvasElement>('road');
-const [score, best] = [find('score'), find('best')];
+const [digits, best] = [find('score'), find('best')];
+const score = new Score(digits);
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const view = new View(canvas, still);
 
@@ -17,14 +19,17 @@ try {
 } catch {} // private windows may refuse
 
 const controls: Controls = { left: false, right: false, thumb: false };
-/** The first run starts at home, in autumn on a clear day (see Journey); after that, anywhere. */
-let game = new Game(controls, null, Math.floor(Math.random() * 1e8) * 8);
+/** The first run starts at home, in autumn on a clear day (see Journey), as in the picture shown until now; after that,
+ * anywhere. */
+let game = new Game(controls, null, globalThis.headStart?.seed ?? -8);
 /** The next run's road, made in spare moments so that going again is instant. */
 let next: Game | null = null;
 view.show(game);
 let state: 'ready' | 'driving' | 'paused' | 'over' = 'ready';
 let since = 0; // when the run ended
 let laid = false;
+/** They've asked to go, before it could. */
+let eager = globalThis.headStart?.pressed ?? false;
 
 const write = (el: HTMLElement, text: string) => {
   if (el.textContent !== text) el.textContent = text;
@@ -35,7 +40,7 @@ function hear(e: Event) {
   if (e.type === 'coin') {
     view.collect(e.coin);
     // The number jumps for each
-    if (!still.matches) score.animate([{ transform: 'scale(1.24)', color: '#ffe27a' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' });
+    if (!still.matches) score.pop();
     return;
   }
   view.jolt(e.type === 'boost' ? 0.3 + e.tier * 0.2 : (JOLTS[e.type] ?? 0));
@@ -45,10 +50,11 @@ function hear(e: Event) {
 function end() {
   state = 'over';
   since = performance.now();
+  score.tell();
   document.body.dataset.state = state;
   if (game.coins <= record) return;
   record = game.coins;
-  score.dataset.record = '';
+  digits.dataset.record = '';
   try {
     localStorage.setItem(KEY, String(record));
   } catch {}
@@ -56,7 +62,8 @@ function end() {
 
 /** Starts or carries on, if that's what a press would do now. It counts as steering too. */
 function press() {
-  if (state === 'driving' || !laid) return;
+  if (state === 'driving') return;
+  if (!laid || !view.ready) return void (eager = true);
   if (state === 'over') {
     // Not so soon that a last-moment move skips the crash
     if (performance.now() - since < 500) return;
@@ -66,7 +73,7 @@ function press() {
   }
   state = 'driving';
   document.body.dataset.state = state;
-  delete score.dataset.record;
+  delete digits.dataset.record;
 }
 
 listen(canvas, controls, {
@@ -121,9 +128,15 @@ function frame(now: number) {
   if (idle && !laid) {
     laid = true;
     canvas.dataset.laid = '';
+    // It fades in over the picture, which is then done with
+    setTimeout(() => find('still').remove(), 1000);
   }
-  if (idle) view.prepare((next ??= new Game(controls)));
-  write(score, String(game.coins));
+  if (laid && !view.ready) {
+    view.heat(eager);
+    if (view.ready && eager) press();
+  }
+  if (idle && view.ready) view.prepare((next ??= new Game(controls)));
+  score.set(game.coins);
   write(best, record ? String(record) : '');
 }
 requestAnimationFrame(frame);

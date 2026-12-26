@@ -29,6 +29,7 @@ export class Magic {
     g.setAttribute('position', new THREE.BufferAttribute(this.at, 3));
     g.setAttribute('tone', new THREE.BufferAttribute(this.color, 3));
     g.setAttribute('look', new THREE.BufferAttribute(this.look, 4));
+    for (const a of Object.values(g.attributes)) (a as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
     const shared = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
     this.stars = new THREE.Points(g, new THREE.ShaderMaterial({
       ...shared,

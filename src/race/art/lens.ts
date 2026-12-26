@@ -131,6 +131,14 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
   };
 
   return {
+    /** Has what it draws with made ahead of time. */
+    prepare() {
+      const flat = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal');
+      for (const [material, to] of [[shrink, small], [blur, soft], [lay, null]] as const) {
+        renderer.setRenderTarget(to);
+        renderer.compile(new THREE.Mesh(flat, material), camera);
+      }
+    },
     /** Where the scene's drawn. */
     raw,
     resize(w: number, h: number, samples: number) {
