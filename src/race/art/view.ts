@@ -275,29 +275,30 @@ export class View {
     if (!this.still.matches) this.jolting = Math.max(this.jolting, by);
   }
 
-  /** A coin's been picked up: it leaps into the car in a burst of gold. */
+  /** A coin's been picked up: it's drawn into the car with a glint of gold. */
   collect(coin: Coin) {
     this.coins.take(coin);
     const { random: r, pivot } = this;
     const [p, v] = [new THREE.Vector3(), new THREE.Vector3()];
     const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(pivot.quaternion).multiplyScalar(50);
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + r();
-      p.set(coin.x - this.side + Math.cos(a) * 0.4, 0.3 + Math.sin(a) * 0.4, -1.6).applyMatrix4(pivot.matrixWorld);
-      v.set(Math.cos(a) * 5.5, Math.sin(a) * 4 + 3.2, 0).applyQuaternion(pivot.quaternion).add(ahead);
-      this.magic.star(p, v, GOLD[i % 3]!, i % 4 ? 0.2 + r() * 0.2 : 0.6 + r() * 0.3, 0.3 + r() * 0.3);
+    // Glints off either side
+    for (let i = 0; i < 7; i++) {
+      const side = i % 2 ? 1 : -1;
+      p.set(side * (0.95 + r() * 0.2), -0.3 + r() * 0.9, -1.2 + r()).applyMatrix4(pivot.matrixWorld);
+      v.set(side * (2.4 + r() * 3), 1 + r() * 2, 0).applyQuaternion(pivot.quaternion).add(ahead);
+      this.magic.star(p, v, GOLD[i % 3]!, i > 1 ? 0.19 + r() * 0.17 : 0.5 + r() * 0.15, 0.26 + r() * 0.22);
     }
   }
 
   private scatter({ road, s, x, y, over }: Game, dt: number) {
-    const roof = new THREE.Vector3();
-    this.world!.place(s, x, y + 1.1, roof);
+    const nose = new THREE.Vector3();
+    this.world!.place(s + 0.8, x, y + 1.05, nose);
     this.coins.step(dt, this.time, s, road.coins, (s, d, y, out) => this.world!.place(s, d, y, out), (s) => road.at(s).h, (c) => {
       // Up over any other car that's passing under it
       let up = 0;
       for (const v of road.traffic) if (Math.abs(v.x - c.x) < v.width / 2 + 0.7) up = Math.max(up, (v.height + 0.25) * (1 - smooth(Math.abs(v.s - c.s) - v.length / 2, 0.6, 5)));
       return over ? 0 : up;
-    }, roof, this.camera.quaternion);
+    }, nose, this.camera.quaternion);
     if (this.warm.parent) this.coins.warm();
   }
 
@@ -439,6 +440,12 @@ export class View {
     for (const c of road.traffic) {
       if (c.s < s - 10 || c.s > s + 300 || c === this.wreck?.other?.v) continue;
       const near = smooth(s + 330 - c.s, 0, 45);
+      if (c.oncoming) {
+        // Its lights, seen by day too, and what they fall on
+        for (const x of [-1, 1]) gleams.disc(world!.place(c.s - c.length / 2 - 0.3, c.x + x * (c.width / 2 - 0.32), c.y + 0.8, v), lerp(1.5, 2.3, heads), '#ffeec8', lerp(0.55, 1, heads) * near);
+        gleams.pool((x, y) => world!.place(c.s - 13 + y * 10, c.x + x * 2.4, c.y + 0.1), '#ffe9bd', 0.3 * heads * near);
+        continue;
+      }
       const back = c.s - c.length / 2 - 0.15, wide = c.width / 2 - 0.3;
       for (const x of [-wide, wide]) gleams.disc(world!.place(back, c.x + x, c.y + 0.82, v), 1.7, '#ff2020', 0.8 * heads * near);
       gleams.pool((x, y) => world!.place(c.s + 14 + y * 11, c.x + x * 3, 0.1), '#ffe9bd', 0.3 * heads * near);
@@ -556,7 +563,7 @@ export class View {
       if (v.s > s + 330) continue;
       let one = this.traffic.get(v);
       if (!one) {
-        one = this.props.vehicle(v);
+        one = v.oncoming ? this.props.facing(v) : this.props.vehicle(v);
         one.group.rotation.order = 'YXZ';
         this.traffic.set(v, one);
         this.scene.add(one.group);
@@ -571,7 +578,10 @@ export class View {
       }
       this.world!.place(v.s, v.x, v.y + 0.03, one.group.position);
       const lean = Math.atan((road.y(v.s + 2) - road.y(v.s - 2)) / 4);
-      one.group.rotation.set(lean, -road.at(v.s).h, 0);
+      // Its own road slants away from this one where they part
+      const m = v.oncoming ? road.meet(v.s) : null;
+      const slant = m ? Math.atan(road.gap(m, v.s + 1) - road.gap(m, v.s)) : 0;
+      one.group.rotation.set(v.oncoming ? -lean : lean, -road.at(v.s).h + (v.oncoming ? Math.PI + slant : 0), 0);
       one.group.scale.setScalar(smooth(s + 330 - v.s, 0, 45) + 0.001);
       // Each glow keeps a size that can be seen from far off
       for (const g of one.signals) g.children[1]!.scale.setScalar(Math.max(2.3, (v.s - s + 13) * 0.075));
@@ -590,7 +600,7 @@ export class View {
     shadows.begin();
     if (!game.over) shadows.add(this.world!.place(s, game.x, 0.05, at), lean(s), -(road.at(s).h + this.turned + this.slide), 0.98, 2.04, 1.86, game.y, 1, direction, strong);
     if (this.wreck) for (const b of [this.wreck.mine, this.wreck.other?.body, ...this.loose.values()]) if (b) this.under(game, b, strong);
-    for (const v of road.traffic) if (v.s > s - 15 && v !== this.wreck?.other?.v) shadows.add(this.world!.place(v.s, v.x, 0.05, at), lean(v.s), -road.at(v.s).h, v.width / 2, v.length / 2, v.height, v.y, smooth(s + 230 - v.s, 0, 60), direction, strong);
+    for (const v of road.traffic) if (v.s > s - 15 && v !== this.wreck?.other?.v) shadows.add(this.world!.place(v.s, v.x, 0.05 + (v.oncoming ? v.y : 0), at), lean(v.s), -road.at(v.s).h, v.width / 2, v.length / 2, v.height, v.oncoming ? 0 : v.y, smooth(s + 230 - v.s, 0, 60), direction, strong);
     shadows.end();
   }
 
@@ -636,8 +646,8 @@ export class View {
       this.stare.copy(this.camera.position).addScaledVector(ahead, 33).setY(front.y);
       const way = mine.v.clone();
       if (!game.fell) sparks(front, 90, 26, way);
-      const wood = game.why === 'Hit a tree';
-      const tones = game.fell ? [dirt, '#5b5c68', '#74788c'] : wood ? ['#6f4c38', '#a87a52', '#1c8f97', '#7f8a45'] : ['#1c8f97', '#16707c', '#20242b', '#9fc4d4', '#d9e6ea', other ? '#e9e6e2' : '#8d8f94'];
+      const wood = game.why === 'Hit a tree', rocks = game.why === 'Hit rocks';
+      const tones = game.fell ? [dirt, '#5b5c68', '#74788c'] : rocks ? ['#1c8f97', '#16707c', '#8d8378', '#b0a290', '#20242b'] : game.why === 'Hit roadworks' ? ['#1c8f97', '#16707c', '#f0a71e', '#ea6a2c', '#20242b'] : wood ? ['#6f4c38', '#a87a52', '#1c8f97', '#7f8a45'] : ['#1c8f97', '#16707c', '#20242b', '#9fc4d4', '#d9e6ea', other ? '#e9e6e2' : '#8d8f94'];
       for (let i = 0; i < 64; i++) bits.chunk(at.copy(front).add(any(1.6)), any(17).add(way.clone().multiplyScalar(0.35 + r() * 0.7)).setY(2 + r() * 10), c.set(tones[Math.floor(r() * tones.length)]!), 0.1 + r() ** 2 * 0.42, r);
       for (let i = 0; i < 22; i++) smoke(front, 9, 0.8, game.fell ? dirt : i % 3 ? '#d3cbc3' : '#8f8b8c', 1.1);
     }
@@ -683,7 +693,7 @@ export class View {
     const roof = Math.max(...[-30, -16, 0].flatMap((o) => [trip.span('tunnel', at.s + o, 10), trip.span('gallery', at.s + o, 10)]));
     const back = lerp(13, lerp(27, 17, roof), far * calm), high = lerp(5.2, lerp(14.5, 5.6, roof), far * calm);
     // Out over the drop a little, for a better view of it
-    const [lo, hi] = road.edges(at.s - back);
+    const [lo, hi] = road.bounds(at.s - back);
     const to = world!.place(at.s - back, clamp(at.d * 0.5 + (far * 3.4 * calm + Math.sin(t * 0.22) * 1.2 * far) * (1 - roof), lo + 1, hi + 1.5), high);
     camera.position.lerp(to, 1 - Math.exp(-dt * lerp(2, 4.5, smooth(t, 0, 1))));
     stare.lerp(to.copy(p).setY(Math.max(p.y, road.y(at.s) - 1) + 0.6), 1 - Math.exp(-dt * 7));
@@ -733,7 +743,7 @@ export class View {
     const [jx, jy] = [Math.sin(t * 1.1) * shake, Math.sin(t * 1.37 + 2) * shake];
 
     // Never in the wall, where a lane is closing or opening behind the car
-    const [lo, hi] = road.edges(s - back);
+    const [lo, hi] = road.bounds(s - back);
     world!.place(s - back, clamp(this.side * (tall ? 0.92 : 0.8) - this.slide * (tall ? 0.7 : 1.5), lo + 0.6, hi - 0.6) + jx, 0, camera.position);
     camera.position.y = lerp(road.y(s - back), road.y(s), 0.6) + (tall ? 6 : 5) * lerp(1, near, 0.5) + this.lift * 0.72 + jy;
     const look = world!.place(s + 19, this.side * (tall ? 0.8 : 0.6) + this.slide * (tall ? 1 : 2.2), 0);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LANE, ROAD_HALF, type Block, type Road } from '../game';
+import { LANE, OTHER, PAINT, ROAD_HALF, SEEN, type Block, type Meet, type Road } from '../game';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHUNK, type Journey, type Mark, type Region } from '../journey';
 import { air } from './air';
@@ -72,6 +72,7 @@ export function materials() {
     earth: surface({ brush: 0.2 }),
     asphalt: surface({ map: asphalt, brush: 0.08 }),
     line: surface({ vertex: false, color: '#f7efdf', brush: 0.3 }),
+    orange: surface({ vertex: false, color: '#f28a1a', brush: 0.25 }),
     stone: surface({ brush: 0.14 }),
     joint: surface({ vertex: false, color: '#54503a', brush: 0.1, double: true }),
     rail: surface({ vertex: false, color: '#ece5da', brush: 0.08, double: true }),
@@ -148,8 +149,16 @@ export class World {
     }
     const { trip } = this;
     const town = trip.much(s, 'village');
-    const wall = lerp(lerp(3.2 + wave(s, 45, 1) * 2.2, 1.7, open), 6.6, shut);
+    const m = this.road.meet(s);
+    // Between two roads it sinks to nothing as they close
+    const low = m && (s <= m.from - PAINT || s >= m.to + PAINT) ? smooth(this.road.gap(m, s), 3.6, 26) : 1;
+    const wall = low * lerp(lerp(3.2 + wave(s, 45, 1) * 2.2, 1.7, open), 6.6, shut);
     return { open, cut: cut * (1 - town) * (1 - trip.sea(s)) * (1 - trip.span('bridge', s, 40)), wall: lerp(wall, 0.45, town) * (1 - trip.span('bridge', s, 20) * 0.98) };
+  }
+
+  /** How high the wall is on the far side of the other road. */
+  private high(_: Meet, s: number) {
+    return lerp(3.2 + wave(s, 45, 1) * 2.2, 0.45, this.trip.much(s, 'village'));
   }
 
   /** The height of the land at a point beside the road. */
@@ -165,12 +174,25 @@ export class World {
     const n = fbm(x * 0.022, z * 0.022, 4);
     const fine = fbm(x * 0.12 + 40, z * 0.12, 3) - 0.5;
     let h: number;
+    // By the other road, before the two meet: past it the hills start again
+    const m = d < lo ? this.road.meet(s) : null;
+    const apart = m && (s <= m.from - PAINT || s >= m.to + PAINT) ? m : null;
+    const beyond = apart ? this.road.other(apart, s) - OTHER : 0;
+    const past = !!apart && d < beyond + OTHER / 2;
     if (d < (lo + hi) / 2) {
-      const up = lo - d - 1.7;
+      const up = (past ? beyond : lo) - d - 1.7;
       // A gentle shelf over the wall, then cliffs with ledges between
       const back = up * 0.4 + ledges(Math.max(up - 4.5, 0) * 1.45 * (0.5 + n * 0.9)) * (1 - 0.55 * open * (1 - smooth(up, 10, 40)));
       h = up < 0 ? base - 0.3 : base + wall + 0.6 * smooth(up, 0, 4) + back * smooth(up, 0, 6) + fine * Math.min(up, 7);
       h = Math.min(h, base + 56 + n * 30);
+      if (apart) {
+        const level = base + this.road.rise(apart, s);
+        const near = this.road.other(apart, s);
+        if (past) h = Math.max(h, base + 1) + (level - base) * (1 - smooth(up, 20, 60));
+        // Down to it from the hill between, which is a low bank where they're close
+        else h = d < near + 1 ? level - 0.45 : Math.min(h, lerp(base - 0.05 + 0.9 * smooth(this.road.gap(apart, s), 3, 14) * Math.sin(clamp((lo - d) / Math.max(lo - near, 1), 0, 1) * Math.PI), h, smooth(this.road.gap(apart, s), 9, 34)), level - 0.1 + Math.max(d - near - 1.6, 0) * 1.5);
+        if (d > beyond - 1.6 && d < near + 1) h = level - 0.45;
+      }
     } else {
       const out = d - hi - 1.3;
       if (out < 0) return base - 0.12;
@@ -359,6 +381,7 @@ export class World {
       const { trip } = this;
       if (out < (d < 0 ? 15 : 17) + 12 * trip.much(s, 'village') || (d > 0 && trip.sea(s) > 0.4) || trip.span('bridge', s, 60) > 0.05) continue;
       if ((trip.within(s, 'tunnel') && out < 34) || (trip.within(s, 'gallery') && d < 0 && out < 22) || (trip.within(s, 'fall') && d < 0 && out < 40)) continue;
+      if (this.road.apart(s, d, 5)) continue;
       const rail = d > 0 && trip.marks.find((m) => m.kind === 'train' && s > m.from - 60 && s < m.to + 300);
       if (rail && trip.line(rail).away(x, z) < 8) continue;
       const land = trip.region(s);
@@ -386,7 +409,14 @@ export class World {
     const { mesh, water } = this.sheet(TILE / STEP, TILE / STEP, (i, j) => {
       const [x, z] = [x0 + i * STEP, z0 + j * STEP];
       return { x, z, ...this.road.near(x, z) };
-    }, (_i, _j, out) => 1.6 * (1 - smooth(out, 9.5, 13)), (out) => out > 9.5, near);
+    }, (i, j, out) => {
+      const p = [x0 + i * STEP, z0 + j * STEP] as const;
+      const { s, d } = this.road.meets.length ? this.road.near(...p) : { s: 0, d: 0 };
+      // And well under both, by where they join
+      const m = d < 0 && Math.abs(d + ROAD_HALF + OTHER / 2) < OTHER / 2 + 11 ? this.road.meet(s) : null;
+      if (m && (Math.abs(s - m.from + PAINT) < 14 || Math.abs(s - m.to - PAINT) < 14)) return 6;
+      return Math.max(1.6 * (1 - smooth(out, 9.5, 13)), this.road.apart(s, d, 13) ? (this.road.apart(s, d, 5) ? 3.4 : 1.6) : 0);
+    }, (out) => out > 9.5, near);
     if (mesh.geometry.index!.count) group.add(mesh);
     if (water?.geometry.index!.count) group.add(water);
     const { mid, far, pines } = this.wood(tx, tz);
@@ -412,7 +442,7 @@ export class World {
       if (trip.within(s + 3, 'tunnel', 'gallery') || trip.within(s - 3, 'tunnel', 'gallery') || trip.span('bridge', s, 12) > 0 || (d < 0 && trip.within(s, 'fall'))) return;
       const v = this.place(s, d);
       const y = this.height(s, d, v.x, -v.z);
-      if (y < RIVER + 1.5) return;
+      if (y < RIVER + 1.5 || this.road.apart(s, d, 2.6)) return;
       const cane = region === 'bamboo';
       if (!this.hides(s, d, y + size * 7.5)) row.push({ x: v.x, y: y - 0.3, z: v.z, size, turn: random() * 7, tones, leaf: FLORA[region].leaf, snow: trip.much(s, 'snow'), cane, behind });
     };
@@ -468,14 +498,15 @@ export class World {
     return mesh;
   }
 
-  private wall(from: number, laid: Materials['walls']['fine']) {
+  /** Laid along the road's left edge, or along `line` as high as `high`. */
+  private wall(from: number, laid: Materials['walls']['fine'], line?: (s: number) => number, high?: (s: number) => number, rise?: (s: number) => number) {
     const n = laid.place.length / 3;
     const position = new Float32Array(n * 3), normal = new Float32Array(n * 3);
     // Looked up once a metre: there are a lot of stones.
     const steps = Array.from({ length: CHUNK + 4 }, (_, i) => {
       const s = from + i - 1.5;
       const p = this.road.at(s);
-      return { x: p.x, z: p.z, sin: Math.sin(p.h), cos: Math.cos(p.h), y: this.road.y(s), lo: this.road.edges(s)[0], up: this.lie(s).wall / LAID };
+      return { x: p.x, z: p.z, sin: Math.sin(p.h), cos: Math.cos(p.h), y: this.road.y(s) + (rise?.(s) ?? 0), lo: line?.(s) ?? this.road.edges(s)[0], up: (high?.(s) ?? this.lie(s).wall) / LAID };
     });
     for (let i = 0; i < n; i++) {
       const [u, v, out] = [laid.place[i * 3]!, laid.place[i * 3 + 1]!, laid.place[i * 3 + 2]!];
@@ -540,18 +571,32 @@ export class World {
     const across = [0, 0.05, 0.1, 0.16, 0.24, 0.33, 0.42, 0.5, 0.58, 0.67, 0.76, 0.84, 0.9, 0.95, 1];
     const lines = pits.length ? across.flatMap((f, i) => (i ? [(across[i - 1]! + f) / 2, f] : [f])) : across;
 
+    // Where two roads run as one the left edge is the far side of both, all the way: it steps out between one length and the next
+    const m = road.meet(from + CHUNK / 2);
+    const both = m && from + 1 > m.from - PAINT && to - 1 < m.to + PAINT ? m : null;
+    const line = m ? (s: number) => (both ? road.other(m, s) - OTHER : -ROAD_HALF) : undefined;
+    const high = m ? (s: number) => (both ? this.high(m, s) : s > m.from - PAINT && s < m.to + PAINT ? 0 : this.lie(s).wall) : undefined;
+    const left = (s: number) => line?.(s) ?? road.edges(s)[0];
+
     // The road, going to earth and leaves at its edges
     group.add(this.strip(from, to, pits.length ? 0.4 : 2, (s) => {
-      const [lo, hi] = road.edges(s);
+      const [lo, hi] = [left(s), road.edges(s)[1]];
       return lines.map((f) => [lerp(lo - 1.15, hi + 1.35, f), 0.03 * Math.sin(f * Math.PI) - 0.1 * (1 - smooth(near(s, lerp(lo - 1.15, hi + 1.35, f)), 0, 0.9))] as const);
     }, stuff.asphalt, {
       pits,
       tint: (s, d, i) => this.shade(this.place(s, d, 0, spot).x, -spot.z, trees, white.clone().lerp(edging(s), Math.max(0.94 * (1 - smooth(near(s, d) + noise(s * 0.9, d * 0.9) * 2.6 + noise(s * 3.1, d * 3.1) - 1.7, -0.6, 2.1)), 1 - smooth(Math.min(i, lines.length - 1 - i) * (pits.length ? 0.5 : 1) + noise(s * 0.5, i) * 2 - 1, 0, 1.6), 0) * 0.9).multiplyScalar((0.94 + 0.12 * noise(s * 0.12, d * 0.3)) * under(s, d))),
     }));
+    const stand = (thing: THREE.Object3D, s: number, d: number, y = 0, turn = 0) => {
+      this.place(s, d, y, thing.position);
+      const lean = Math.atan((road.y(s + 2) - road.y(s - 2)) / 4);
+      thing.rotation.set(lean, -road.at(s).h + turn, 0, 'YXZ');
+      group.add(thing);
+      return thing;
+    };
     const mark = (d: (s: number) => number, half: number, a = from, b = to) => {
       if (b > a) group.add(this.strip(a, b, Math.min(pits.length ? 0.4 : 2, b - a), (s) => [[d(s) - half, 0.045], [d(s) + half, 0.045]], stuff.line, { pits, skip: (s, d) => noise(s * 1.7, d) > 0.93 }));
     };
-    mark((s) => road.edges(s)[0] + 0.22, 0.09);
+    mark((s) => left(s) + 0.22, 0.09);
     mark((s) => road.edges(s)[1] - 0.22, 0.09);
     for (let s = Math.ceil(from / 8) * 8; s < to; s += 8) for (const side of [-1, 1]) {
       const [lo, hi] = road.edges(s);
@@ -559,6 +604,7 @@ export class World {
       if (d - lo > 1.2 && hi - d > 1.2) mark(() => d, 0.07, s, Math.min(s + 3.2, to));
     }
 
+    this.other(from, to, group, stand, glow, trees, roles);
     const span = trip.within(from + 1, 'bridge');
     if (span) {
       bridge(span, this, site, stuff.works);
@@ -570,7 +616,7 @@ export class World {
       const { mesh } = this.sheet(CHUNK / 2, outs.length - 1, (i, j) => {
         const s = from + i * 2;
         const out = outs[clamp(j, 0, outs.length - 1)]! + (j < 0 ? 0.3 : j >= outs.length ? 1 : 0) * -Math.sign(outs[0]!) * (j < 0 ? 1 : -1);
-        const [lo, hi] = road.edges(s);
+        const [lo, hi] = [left(s), road.edges(s)[1]];
         const d = out < 0 ? lo + out : hi + out;
         const p = road.at(s);
         return { x: p.x + Math.cos(p.h) * d, z: p.z - Math.sin(p.h) * d, s, d };
@@ -579,11 +625,11 @@ export class World {
     }
 
     group.add(this.strip(from, to, 3, (s) => {
-      const [lo] = road.edges(s);
-      const { wall } = this.lie(s);
+      const lo = left(s);
+      const wall = high?.(s) ?? this.lie(s).wall;
       return [[lo - 1.1, -0.3], [lo - 1.15 - wall * 0.055, wall - 0.1]];
     }, stuff.joint));
-    const [plain, fine] = [this.wall(from, stuff.walls.plain), this.wall(from, stuff.walls.fine)];
+    const [plain, fine] = [this.wall(from, stuff.walls.plain, line, high), this.wall(from, stuff.walls.fine, line, high)];
     roles.set(plain, 'plain').set(fine, 'fine');
     const town = Math.min(trip.much(from, 'village'), trip.much(to, 'village')) > 0.9;
     if (!town) group.add(plain, fine);
@@ -604,7 +650,7 @@ export class World {
     const put = (s: number, d: number, size: number, tones: Plant['tones']) => {
       const v = this.place(s, d);
       const y = this.height(s, d, v.x, -v.z);
-      if (y < RIVER + 1.5) return;
+      if (y < RIVER + 1.5 || road.apart(s, d, 1.3)) return;
       low.push({ x: v.x, y: y - 0.05, z: v.z, size, turn: random() * 7, tones, leaf: FLORA[region].leaf, snow: trip.much(s, 'snow') });
     };
     let region: Region = 'maple';
@@ -623,13 +669,6 @@ export class World {
 
     // What stands beside the road
     const mine = (s: number) => s >= from && s < to;
-    const stand = (thing: THREE.Object3D, s: number, d: number, y = 0, turn = 0) => {
-      this.place(s, d, y, thing.position);
-      const lean = Math.atan((road.y(s + 2) - road.y(s - 2)) / 4);
-      thing.rotation.set(lean, -road.at(s).h + turn, 0, 'YXZ');
-      group.add(thing);
-      return thing;
-    };
     // Signs stand on top of the wall, or behind the rail and clear above it.
     const post = (thing: THREE.Object3D, s: number, side: number, turn = 0) => stand(thing, s, side < 0 ? road.edges(s)[0] - 2 : road.edges(s)[1] + 1.55, side < 0 ? this.lie(s).wall - 0.1 : 0, turn);
     for (let s = Math.ceil(from / 32) * 32; s < to; s += 32) {
@@ -662,6 +701,87 @@ export class World {
     for (const b of road.blocks) if (mine(b.s)) this.obstacle(b, stand, group, random);
     for (const l of this.landmarks) if (mine(l.s)) this.build(l, group, roles);
     finish();
+  }
+
+  /** The road coming the other way: where it runs by itself, the line between the two, and what stands on it. */
+  private other(from: number, to: number, group: THREE.Group, stand: (o: THREE.Object3D, s: number, d: number, y?: number, turn?: number) => void, glow: Glows, trees: Plant[], roles: Job['roles']) {
+    const { stuff, road, props } = this;
+    const m = road.meet(from) ?? road.meet(to);
+    if (!m) return;
+    const spot = new THREE.Vector3(), white = new THREE.Color('#ffffff'), dirt = new THREE.Color();
+    const near = (s: number) => road.other(m, s);
+    const rise = (s: number) => road.rise(m, s);
+    const line = (d: (s: number) => number, half: number, a = from, b = to, up: (s: number) => number = () => 0, material: THREE.Material = stuff.line) => {
+      [a, b] = [Math.max(a, from), Math.min(b, to)];
+      if (b - a > 0.3) group.add(this.strip(a, b, Math.min(2, b - a), (s) => [[d(s) - half, 0.05 + up(s)], [d(s) + half, 0.05 + up(s)]], material, { skip: (s, d) => noise(s * 1.7, d) > 0.95 }));
+    };
+    const village = this.trip.much(from + CHUNK / 2, 'village') > 0.5;
+    for (const [a, b] of [[m.from - SEEN, m.from - PAINT], [m.to + PAINT, m.to + SEEN]] as const) {
+      const [p, q] = [Math.max(a, from), Math.min(b, to)];
+      if (q - p < 0.5) continue;
+      const f = [0, 0.05, 0.12, 0.25, 0.4, 0.5, 0.6, 0.75, 0.88, 0.95, 1];
+      group.add(this.strip(p, q, 2, (s) => f.map((k) => [lerp(near(s) - OTHER - 1.2, near(s) + 1.2, k), 0.02 + rise(s) - 0.12 * +(k === 0 || k === 1)] as const), stuff.asphalt, {
+        tint: (s, d, i) => {
+          const { a, b, t } = this.trip.region(s);
+          return this.shade(this.place(s, d, 0, spot).x, -spot.z, trees, white.clone().lerp(dirt.copy(GROUND[a].dirt).lerp(GROUND[b].dirt, t), i < 2 || i > 8 ? 0.85 : 0)).clone();
+        },
+      }));
+      line((s) => near(s) - 0.22, 0.09, a, b, rise);
+      line((s) => near(s) - OTHER + 0.22, 0.09, a, b, rise);
+      // Fine ground either side of it
+      const outs = [[-1.3, -2, -2.7, -3.6, -4.8, -6.4, -8.4, -10.8, -13.4], [1, 1.7, 2.4, 3.4, 4.8, 6.4, 8.4]];
+      if (from < m.from - PAINT - 1 || to > m.to + PAINT + 1) for (const list of outs) {
+        const { mesh } = this.sheet(CHUNK / 2, list.length - 1, (i, j) => {
+          const s = from + i * 2;
+          const o = list[clamp(j, 0, list.length - 1)]! + (j < 0 ? 0.3 : j >= list.length ? 1 : 0) * -Math.sign(list[0]!) * (j < 0 ? 1 : -1);
+          const edge = near(clamp(s, m.from - SEEN, m.to + SEEN));
+          // No further than the bank by this road, where they're close
+          const d = o < 0 ? edge - OTHER + o : Math.min(edge + o, Math.max(edge + 0.5, -ROAD_HALF - 1.5));
+          const p = road.at(s);
+          return { x: p.x + Math.cos(p.h) * d, z: p.z - Math.sin(p.h) * d, s, d };
+        }, (_i, j) => (j === list.length - 1 ? 0.5 : 0), () => true, trees);
+        group.add(mesh);
+      }
+      if (!village && (to <= m.from - PAINT + 1 || from >= m.to + PAINT - 1)) {
+        const edge = (s: number) => near(clamp(s, m.from - SEEN, m.to + SEEN)) - OTHER;
+        const high = (s: number) => this.high(m, s);
+        const [plain, fine] = [this.wall(from, stuff.walls.plain, edge, high, rise), this.wall(from, stuff.walls.fine, edge, high, rise)];
+        roles.set(plain, 'plain').set(fine, 'fine');
+        group.add(plain, fine, this.strip(from, to, 3, (s) => [[edge(s) - 1.1, rise(s) - 0.3], [edge(s) - 1.15 - high(s) * 0.055, rise(s) + high(s) - 0.1]], stuff.joint));
+      }
+    }
+    const [A, B] = [m.from, m.to];
+    // Under the seam, where the road's width steps
+    for (const s of [A - PAINT, B + PAINT]) if (s === from) group.add(this.strip(s - 1.5, s + 1.5, 1.5, () => [-ROAD_HALF - OTHER - 3, -ROAD_HALF, 0, ROAD_HALF].map((d) => [d, -0.012] as const), stuff.asphalt, { tint: () => white }));
+    for (const [a, b] of [[A - PAINT, A - 8], [B + 8, B + PAINT]] as const) {
+      line(() => -ROAD_HALF + 0.22, 0.09, a, b);
+      line((s) => near(s) - 0.22, 0.09, a, b);
+    }
+    // Between the two: a pair in orange, and posts that give
+    for (const o of [-0.17, 0.17]) line(() => -ROAD_HALF + o, 0.07, A - 8, B + 8, undefined, stuff.orange);
+    for (let s = Math.ceil(from / 8) * 8; s < to; s += 8) if (s > A - SEEN && s < B + SEEN - 4) line((t) => near(t) - OTHER / 2, 0.07, s, s + 3.2, rise);
+    // Stripes over the paint, the way each side should go
+    for (let s = Math.ceil(from / 3) * 3; s < to; s += 3) if ((s > A - PAINT && s < A - 13) || (s > B + 13 && s < B + PAINT)) {
+      const back = s < A ? 1 : -1, g = road.gap(m, s);
+      for (const [a, b] of [[0.12, g / 2], [g / 2, g - 0.02]] as const) {
+        const at = (d: number) => s + back * (g / 2 - Math.abs(d - g / 2)) * 0.9;
+        const shape = new THREE.BufferGeometry();
+        shape.setAttribute('position', new THREE.Float32BufferAttribute([[a, 0], [b, 0], [b, 0.55], [a, 0.55]].flatMap(([d, l]) => this.place(at(d!) + l!, -ROAD_HALF - d!, 0.052).toArray()), 3));
+        shape.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+        shape.setIndex([0, 2, 1, 0, 3, 2]);
+        shape.computeVertexNormals();
+        group.add(new THREE.Mesh(shape, stuff.line));
+      }
+    }
+    const mine = (s: number) => s >= from && s < to;
+    const shut = road.blocks.filter((b) => b.s > A && b.s < B && !b.ramp);
+    for (let s = Math.ceil(from / 7) * 7; s < to; s += 7) if (s > A - 12 && s < B + 12 && !shut.some((b) => s > b.s - b.length / 2 - 48 && s < b.s + b.length / 2 + 26)) stand(props.wand(), s, -ROAD_HALF);
+    for (const s of [A - PAINT - 1, B + PAINT + 1]) for (let i = 0; i < 3; i++) if (mine(s + (i - 1) * 1.3)) stand(props.cone(), s + (i - 1) * 1.3, -ROAD_HALF - 1.5 - Math.abs(i - 1) * 0.6);
+    // Cones lead over to the other side
+    for (const b of shut) for (let i = 0; i < 9; i++) {
+      const s = b.s - b.length / 2 - 38 + i * 3.8;
+      if (mine(s)) stand(props.cone(), s, lerp(ROAD_HALF - 0.7, -ROAD_HALF + 0.5, i / 8));
+    }
   }
 
   /** Puts in what grows on and round something that's built, as whatever grows here. */
@@ -727,6 +847,15 @@ export class World {
       if (!b.ramp) for (let i = 0; i < n; i++) stand(props.barrier(), b.s - b.length / 2 - 0.9, from + ((i + 0.5) / n) * (to - from), 0, (random() - 0.5) * 0.3);
       return;
     }
+    if (b.kind === 'rocks') return void stand(props.slide(to - from, Math.floor(b.s) % 97), b.s, (from + to) / 2);
+    if (b.kind === 'works') {
+      const front = b.s - b.length / 2 + 0.6;
+      stand(props.board(), front, -1.4);
+      for (const d of [1.9, 4.6]) stand(props.barrier(), front, d);
+      stand(props.digger(), b.s + 1.5, 1.8, 0, -0.5);
+      for (let i = 0; i < 6; i++) stand(props.cone(), front + 2.5 + i * 3.6, from + 0.4);
+      return;
+    }
     const roots = b.from < -ROAD_HALF + 0.1 ? -1 : 1;
     // Its roots are still on the bank it came from
     const [a, z] = [from - (roots < 0 ? 0.8 : 0), to + (roots > 0 ? 1.4 : 0)];
@@ -784,7 +913,7 @@ export class World {
         const thick = fbm(v.x * 0.3, -v.z * 0.3, 2);
         // It thins to nothing instead of stopping
         const full = smooth(thick, 0.24, 0.6) * (1 - 0.55 * this.trip.much(s, 'snow'));
-        if (full < 0.12) continue;
+        if (full < 0.12 || road.apart(s, d, 0.9)) continue;
         const y = this.height(s, d, v.x, -v.z);
         const [a, b] = [this.height(s, d, v.x + 0.6, -v.z) - y, this.height(s, d, v.x, -v.z + 0.6) - y];
         n.set(-a / 0.6, 1, b / 0.6).normalize();
@@ -834,6 +963,7 @@ export class World {
       this.sited += 210 + wave(s, 50, 8) * 130;
       // Not where there's no ground for one, or something else to look at
       if (trip.much(s, 'village', 'bigsur') > 0 || (far && trip.sea(s) > 0) || trip.span('bridge', s, 90) > 0 || trip.span('tunnel', s, 40) > 0 || trip.span('gallery', s, 40) > 0 || (!far && trip.span('fall', s, 60) > 0) || (far && trip.marks.some((m) => m.kind === 'train' && s > m.from - 60 && s < m.to + 60))) continue;
+      if (!far && [-60, 0, 60].some((o) => this.road.meet(s + o))) continue;
       const [lo, hi] = this.road.edges(s);
       const d = far ? hi + 122 : lo - 44;
       const p = this.road.at(s);

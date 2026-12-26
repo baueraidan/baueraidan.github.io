@@ -18,7 +18,7 @@ export type Ground = {
   strip(from: number, to: number, step: number, line: Lines, material: THREE.Material, options?: { tint?: (s: number, d: number, i: number) => THREE.Color }): THREE.Mesh;
   height(s: number, d: number, x: number, z: number): number;
   soil(s: number, x: number, z: number, y: number, steep: number, out: number, color: THREE.Color): THREE.Color;
-  road: { at(s: number): { x: number; z: number; h: number }; y(s: number): number; edges(s: number): [number, number] };
+  road: { at(s: number): { x: number; z: number; h: number }; y(s: number): number; edges(s: number): [number, number]; apart(s: number, d: number, by?: number): boolean };
   grow: Nursery;
 };
 export type Site = { from: number; to: number; group: THREE.Group; random: () => number; glow: Glows };
@@ -673,7 +673,7 @@ export function village(g: Ground, site: Site, w: Works, much: (s: number) => nu
     for (let i = 0; i < 4; i++) {
       const s = from + i * 12 + 2 + random() * 2;
       const d = edge(s) + side * (7.4 + random() * 1.4);
-      if (much(s) < 0.9 || much(s + 12) < 0.9 || much(s - 12) < 0.9) continue;
+      if (much(s) < 0.9 || much(s + 12) < 0.9 || much(s - 12) < 0.9 || g.road.apart(s, d, 8)) continue;
       const v = g.place(s, d);
       v.y = g.height(s, d, v.x, -v.z) - 0.2;
       const { body, warm } = w.houses[Math.floor(random() * 6)]!;
@@ -693,7 +693,7 @@ export function village(g: Ground, site: Site, w: Works, much: (s: number) => nu
     }
     const e = (s: number) => edge(s) + side * 2.1;
     for (let s = from; s < to; s += 12) {
-      if (much(s) < 0.6 || much(s + 12) < 0.6) continue;
+      if (much(s) < 0.6 || much(s + 12) < 0.6 || [0, 6, 12].some((o) => g.road.apart(s + o, e(s + o), 1.5)) || Math.abs(e(s + 12) - e(s)) > 3) continue;
       const v = g.place(s, e(s));
       posts.add(new THREE.CylinderGeometry(0.08, 0.1, 4.2, 5), '#4a3028', at(v.x, v.y + 1.9, v.z));
       const sag = (o: number) => 3.75 - 0.36 * Math.sin((o / 12) * Math.PI);

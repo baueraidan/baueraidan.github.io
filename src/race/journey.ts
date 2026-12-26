@@ -1,4 +1,4 @@
-import { ROAD_HALF, seeded, type Road } from './game';
+import { ROAD_HALF, SEEN, seeded, type Road } from './game';
 
 /** Where a run goes: which country it passes through, in what light, and what stands along the way. It all follows
  * from the road and its number, so the thread that draws and the one that lays the land agree. It changes nothing
@@ -144,6 +144,8 @@ export class Journey {
     }
     const could: Mark[] = [];
     const add = (kind: Kind, from: number, to: number, s = (from + to) / 2, around = 90) => {
+      // Nor anywhere near where another road comes alongside
+      if (road.meets.some((m) => from < m.to + SEEN + 70 && to > m.from - SEEN - 70)) return;
       const region = this.pure(from - around, to + around);
       if (region && WHERE[kind].includes(region)) could.push({ id: 0, kind, from, to, s });
     };

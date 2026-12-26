@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Coin } from '../game';
-import { clamp, lerp, smooth } from './kit';
+import { lerp, smooth } from './kit';
 
 const MANY = 72;
 const RINGS = 14;
 const R = 0.62;
 /** Seconds for one to be taken in. */
-const TAKEN = 0.42;
+const TAKEN = 0.34;
 
 type Taken = { x: number; up: number; s: number; age: number };
 
@@ -95,15 +95,14 @@ export class Coins {
       t.age += dt;
       const f = t.age / TAKEN;
       if (f >= 1) continue;
-      // Up over the roof with the car, whirling, then gone into it
-      const lift = Math.sin(clamp(f * 1.15, 0, 1) * Math.PI * 0.62) * 1.7;
+      // A quick hop, just clear of the roof, and gone before it hides any road
+      const hop = Math.sin(Math.min(f * 1.2, 1) * Math.PI) * 0.75;
       p.copy(car);
-      p.y += 0.75 + lift;
-      const big = f < 0.3 ? lerp(0.9, 1.05, smooth(f, 0, 0.3)) : lerp(1.05, 0, smooth(f, 0.45, 1));
-      gold.setMatrixAt(n++, m.compose(p, q.setFromAxisAngle(up, t.age * 26), size.setScalar(big)));
-      p.y -= lift * 0.55;
-      rings.setMatrixAt(r, m.compose(p, eye, size.setScalar(0.4 + 1.25 * (1 - (1 - f) ** 3))));
-      rings.setColorAt(r++, shade.setScalar((1 - f) ** 2 * 0.6));
+      p.y += 0.2 + hop;
+      gold.setMatrixAt(n++, m.compose(p, q.setFromAxisAngle(up, t.age * 25), size.setScalar(lerp(0.8, 0, smooth(f, 0.35, 0.95)))));
+      p.y = car.y + 0.1;
+      rings.setMatrixAt(r, m.compose(p, eye, size.setScalar(0.5 + 1.05 * (1 - (1 - f) ** 3))));
+      rings.setColorAt(r++, shade.setScalar((1 - f) ** 2 * 0.45));
     }
     this.taken = this.taken.filter((t) => t.age < TAKEN);
     [gold.count, dark.count, rings.count] = [n, k, r];

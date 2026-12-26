@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { TUNING, type Vehicle } from '../game';
-import { at, clamp, Kit, noise, paint, surface } from './kit';
+import { at, clamp, Kit, lerp, noise, paint, seeded, smooth, surface } from './kit';
 
 const paper = (draw: (c: CanvasRenderingContext2D, w: number, h: number) => void, w: number, h: number) => surface({ vertex: false, brush: 0, double: true, map: paint([w, h], draw) });
 const VERMILION = '#d8452b';
@@ -96,6 +96,74 @@ export function props() {
     for (let i = 0; i < 8; i++) for (const y of [0.55, 0.9]) k.box(0.235, 0.2, 0.08, -0.82 + i * 0.235, y, 0.1, (i + (y > 0.6 ? 1 : 0)) % 2 ? '#23252c' : '#f3bd3a');
   });
 
+  /** A post that gives, along the line between the two ways. */
+  const wand = make((k) => {
+    k.add(new THREE.CylinderGeometry(0.17, 0.2, 0.06, 12), '#c9512a', at(0, 0.03, 0));
+    k.add(new THREE.CylinderGeometry(0.055, 0.065, 0.8, 8, 10), (_, y) => new THREE.Color(Math.abs(y - 0.12) < 0.07 || Math.abs(y - 0.3) < 0.05 ? '#fff6ea' : '#f0662a'), at(0, 0.43, 0));
+  });
+  /** Rocks come down the hill and across the road, `wide` across. */
+  function slide(wide: number, seed: number) {
+    const kit = new Kit(), r = seeded(seed);
+    const rock = (x: number, y: number, z: number, size: number) => {
+      const g = new THREE.IcosahedronGeometry(size, 2), p = g.attributes.position!, o = r() * 50;
+      for (let i = 0; i < p.count; i++) {
+        const [a, b, c] = [p.getX(i) / size, p.getY(i) / size, p.getZ(i) / size];
+        const k = 0.78 + noise(a * 1.3 + o, b * 1.3 + c * 1.1) * 0.42;
+        const flat = (v: number) => Math.sign(v) * Math.min(Math.abs(v), 0.74) * 1.15;
+        p.setXYZ(i, flat(a) * k * size, flat(b) * k * size * 0.82, flat(c) * k * size);
+      }
+      g.computeVertexNormals();
+      const tone = r();
+      kit.add(g, (x, y, z) => new THREE.Color('#6d655f').lerp(new THREE.Color('#b0a290'), clamp(0.35 + y / size * 0.5 + tone * 0.3 + noise(x * 2 + o, z * 2) * 0.3 - 0.15, 0, 1)).lerp(new THREE.Color('#7f8a45'), y / size > 0.35 && noise(x * 1.5, z * 1.5 + o) > 0.6 ? 0.5 : 0), new THREE.Matrix4().makeRotationY(r() * 7).setPosition(x, y, z));
+    };
+    // The earth that came with it, running out ragged at both ends
+    const g = new THREE.PlaneGeometry(1, 1, 44, 30).rotateX(-Math.PI / 2), p = g.attributes.position!;
+    const top = (x: number, z: number) => {
+      const f = clamp(x / wide + 0.5, 0, 1);
+      const mid = 1 - Math.abs(f - 0.55) * 1.7;
+      const half = lerp(2.4, 4.6, mid) * (0.72 + noise(f * 5 + seed, z > 0 ? 3 : 8) * 0.6);
+      const k = clamp(1 - Math.abs(z) / half, 0, 1);
+      return (lerp(0.7, 2.5, smooth(mid, 0, 0.9)) * smooth(k, 0, 0.8) + (noise(x * 0.9 + seed, z * 0.9) - 0.5) * 1.1 * smooth(k, 0, 0.4)) * smooth(f, 0, 0.14) * (1 - smooth(f, 0.88, 1));
+    };
+    for (let i = 0; i < p.count; i++) { const [x, z] = [(p.getX(i)) * wide * 1.04, p.getZ(i) * 14]; p.setXYZ(i, x, top(x, z) - 0.07, z); }
+    g.computeVertexNormals();
+    kit.add(g, (x, y, z) => new THREE.Color('#5f4633').lerp(new THREE.Color('#a47c50'), clamp(noise(x * 1.7, z * 1.7) * 0.8 + y * 0.12, 0, 1)));
+    for (let i = 0; i < 46; i++) {
+      const f = r(), z = (r() - 0.5) * lerp(4.5, 8, 1 - Math.abs(f - 0.55) * 1.7), size = 0.32 + r() ** 2.2 * 1.35;
+      const x = (f - 0.5) * wide * 0.98;
+      rock(x, Math.max(top(x, z), 0) + size * 0.18, z, size);
+    }
+    for (const [x, z, size] of [[-3.2, -1, 1.7], [0.4, 0.5, 1.45], [3.1, -0.4, 1.2], [-1.4, 2.4, 1.1], [4.9, 1.1, 0.8]] as const) rock(x, Math.max(top(x, z), 0) + size * 0.25, z, size);
+    return kit.mesh(solid);
+  }
+  /** The board that says to keep over, in lamps. */
+  const board = make((k) => {
+    for (const s of [-1, 1]) k.box(0.12, 1.2, 0.5, s * 1.1, 0.6, 0, '#d9a02c');
+    round(k, 3, 1.7, 0.16, 0.06, 0, 1.95, 0, '#20232b');
+    for (const x of [-0.95, 0, 0.95]) for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(0.85, 0.2, 0.08), '#ffb21c', new THREE.Matrix4().makeRotationZ(s * 0.8).setPosition(x, 1.95 + s * 0.27, 0.12));
+  });
+  /** A digger, at work on the road. */
+  const digger = make((k) => {
+    for (const s of [-1, 1]) round(k, 0.55, 0.75, 3.3, 0.3, s * 0.95, 0.4, 0, '#2c2e35');
+    round(k, 2.2, 0.95, 2.7, 0.14, 0, 1.35, 0.35, '#f0a71e');
+    round(k, 1.05, 1.35, 1.35, 0.1, -0.5, 2.1, -0.55, '#f0a71e');
+    round(k, 1.09, 0.75, 1.2, 0.05, -0.5, 2.25, -0.6, '#26343f');
+    const arm = (long: number, x: number, y: number, z: number, turn: number, w = 0.34) => k.add(new THREE.BoxGeometry(0.3, w, long), '#e0951a', new THREE.Matrix4().makeRotationX(turn).setPosition(x, y, z));
+    arm(3.2, 0.45, 2.85, -2.0, 0.62); arm(2.3, 0.45, 2.75, -4.05, -0.85, 0.28);
+    round(k, 1.0, 0.75, 0.75, 0.1, 0.45, 1.6, -4.85, '#3a3c44');
+  });
+  const lampW = make((k) => round(k, 0.32, 0.22, 0.08, 0.04, 0, 0, 0, '#fff4d8'), lit);
+  /** One coming the other way: its lights are on. */
+  function facing(v: Vehicle) {
+    const one = vehicle(v), truck = v.height > 2;
+    for (const s of [-1, 1]) {
+      const l = lampW();
+      l.position.set(s * (truck ? 0.78 : 0.56), truck ? 0.95 : 0.76, truck ? -4.38 : -2.06);
+      one.group.add(l);
+    }
+    return one;
+  }
+
   /** A fallen trunk across the road, `wide` long, its roots at the right or left end. */
   function log(wide: number, roots: number, seed: number) {
     const kit = new Kit();
@@ -184,6 +252,6 @@ export function props() {
     return { group, signals: signals as [THREE.Group, THREE.Group] };
   }
 
-  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, vehicle };
+  return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, vehicle, facing, wand, slide, board, digger };
 }
 export type Props = ReturnType<typeof props>;

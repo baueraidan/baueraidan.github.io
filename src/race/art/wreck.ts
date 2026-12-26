@@ -98,15 +98,15 @@ export class Wreck {
       // Off to the side it was already on, and over the top
       const side = Math.sign(x - v.x) || (x > 0 ? -1 : 1);
       const heavy = v.height > 2;
-      push(mine, speed * (heavy ? 0.34 : 0.5), side * some(2, 4.5) - Math.sign(x) * 1.2, some(7, 8.6));
+      push(mine, speed * (heavy ? 0.34 : 0.5) * (v.oncoming ? 0.6 : 1), side * some(2, 4.5) - Math.sign(x) * 1.2, some(7, 8.6));
       turn(mine, some(3.4, 5), side * some(1, 2.6), side * some(1.5, 3.4));
       const body = new Body(new THREE.Vector3(v.width / 2, v.height / 2, v.length / 2));
       body.p.copy(place(v.s, v.x, v.y + v.height / 2 + 0.03));
-      body.q.setFromEuler(new THREE.Euler(0, -road.at(v.s).h, 0));
-      push(body, speed * (heavy ? 0.55 : 0.8), -side * some(1.5, 3.5), heavy ? 2.4 : some(4, 5.5));
+      body.q.setFromEuler(new THREE.Euler(0, -road.at(v.s).h + (v.oncoming ? Math.PI : 0), 0));
+      push(body, speed * (heavy ? 0.55 : 0.8) * (v.oncoming ? -0.35 : 1), -side * some(1.5, 3.5), heavy ? 2.4 : some(4, 5.5));
       turn(body, heavy ? -0.5 : some(-2.6, -1.4), -side * some(0.8, 2), -side * (heavy ? 0.9 : some(1, 2.4)));
       this.other = { v, body };
-    } else if (game.why === 'Hit a tree') {
+    } else if (game.why !== 'Ran wide') {
       push(mine, speed * 0.48, game.vx * 0.3 - Math.sign(x) * 1, some(7.6, 9));
       turn(mine, some(4.6, 5.8), some(-0.9, 0.9), some(-1.4, 1.4));
     } else {
@@ -156,7 +156,7 @@ export class Wreck {
       for (const w of wheels) w.step(go / n, this.floor, () => {});
     }
     // The rest drive on
-    for (const v of this.game.road.traffic) if (v !== this.other?.v) v.s += (v.s > this.game.s ? TUNING.speed.start * 0.55 : 0) * go * clamp(1.4 - this.t * 0.3, 0, 1);
+    for (const v of this.game.road.traffic) if (v !== this.other?.v && !v.oncoming) v.s += (v.s > this.game.s ? TUNING.speed.start * 0.55 : 0) * go * clamp(1.4 - this.t * 0.3, 0, 1);
     return go;
   }
 }

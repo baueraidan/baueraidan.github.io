@@ -3,7 +3,7 @@
  * seconds, `s` is distance along the middle of the road and `x` is across it, right positive. */
 
 /** Add one whenever it gets harder or easier: best times are kept for each, so everyone starts afresh. */
-export const DIFFICULTY = 2;
+export const DIFFICULTY = 3;
 
 /** Everything worth adjusting by feel. */
 export const TUNING = {
@@ -68,6 +68,15 @@ export const TUNING = {
     /** Chance of a car in a corner, on top of the usual. */
     corner: 0.4,
   },
+  /** A second road that comes alongside, its traffic coming the other way. Not before `first` metres, then with so many
+   * sections between. This side is shut so many times, so many seconds apart, at first and at the hardest. */
+  meet: {
+    first: 2600, rest: [2, 4], shut: [1.3, 4], apart: [2.8, 1.75], ahead: [2.1, 1.3],
+    /** Their speed as a share of the car's. */
+    speed: 0.5,
+    /** Chances, at first and at the hardest: the far lane being the clear one, a car in the clear lane before the next, two in a row. */
+    far: [0, 0.45], between: [0, 0.8], pair: [0, 0.5],
+  },
   /** Metres between coins, how many to a run of them, and how many are left out before the next. How near counts, across and up. */
   coins: { apart: 8, run: [5, 11], rest: [4, 10], wide: 1.5, high: 1.9 },
   /** Seconds the outer barrier holds. */
@@ -80,6 +89,13 @@ export const ROAD_HALF = LANE * 1.5 + 0.5;
 export const CAR = { length: 4, width: 1.7 };
 /** As far across as the car goes. */
 export const LIMIT = ROAD_HALF - CAR.width / 2 - 0.1;
+
+/** How wide the road coming the other way is, and the middles of its lanes: the near one, then the far one. */
+export const OTHER = LANE * 2 + 0.6;
+export const ONCOMING = [-(ROAD_HALF + 0.3 + LANE / 2), -(ROAD_HALF + 0.3 + LANE * 1.5)] as const;
+/** How far before and after the two roads run together the other can be seen, and over how much of that there's only paint between. */
+export const SEEN = 200;
+export const PAINT = 40;
 
 export type Controls = { left: boolean; right: boolean; thumb: boolean };
 export type Vehicle = {
@@ -95,9 +111,13 @@ export type Vehicle = {
   /** Which way it's signalling, if it is. */
   signal: -1 | 0 | 1;
   beside: boolean; /** already touched */ bumped: boolean;
+  /** Coming the other way. */
+  oncoming: boolean;
 };
+/** Where another road runs alongside on the left, with nothing between. After `close` the car's brought back to its own side. */
+export type Meet = { from: number; to: number; close: number };
 /** Across the road from `from` to `to`.  */
-export type Block = { s: number; from: number; to: number; kind: 'tree' | 'hole'; length: number; /** the ramp over it, if it's all the way across */ ramp: Ramp | null; /** where there's a way past */ open: number; beside: boolean };
+export type Block = { s: number; from: number; to: number; kind: 'tree' | 'hole' | 'rocks' | 'works'; length: number; /** the ramp over it, if it's all the way across */ ramp: Ramp | null; /** where there's a way past */ open: number; beside: boolean };
 /** `s` is its foot. */
 export type Ramp = { s: number; x: number };
 export type Corner = { start: number; end: number; /** 1 right, -1 left */ dir: 1 | -1; /** the hill hides what's round it */ blind: boolean };
@@ -143,6 +163,8 @@ export class Road {
   corners: Corner[] = [];
   narrows: Narrow[] = [];
   coins: Coin[] = [];
+  meets: Meet[] = [];
+  private due = 0; // sections before the next of those
   /** Where the way through is, as it's laid. */
   private way: { s: number; x: number; ramp?: boolean }[] = [];
   /** Of their own, so that they change nothing else. */
@@ -189,7 +211,41 @@ export class Road {
       if (n.side < 0) lo += f;
       else hi -= f;
     }
+    const m = this.meet(s);
+    if (m && s > m.from - PAINT && s < m.to + PAINT) lo = this.other(m, s) - OTHER;
     return [lo, hi];
+  }
+
+  /** The road alongside, if it can be seen from here. */
+  meet(s: number) {
+    return this.meets.find((m) => s > m.from - SEEN && s < m.to + SEEN) ?? null;
+  }
+  /** Metres between the two roads. */
+  gap(m: Meet, s: number) {
+    return (Math.max(m.from - s, s - m.to, 0) / 21) ** 2;
+  }
+  /** Its near edge. */
+  other(m: Meet, s: number) {
+    return -ROAD_HALF - this.gap(m, s);
+  }
+  /** How far it is above this one: it comes down out of the hills. */
+  rise(m: Meet, s: number) {
+    return Math.max(this.gap(m, s) - 4, 0) * 0.07;
+  }
+  /** On that road, or within so much of it, where it's a road of its own. */
+  apart(s: number, d: number, by = 0) {
+    const m = d < 0 && this.meet(s);
+    if (!m || (s > m.from - PAINT && s < m.to + PAINT)) return false;
+    return Math.abs(d - this.other(m, s) + OTHER / 2) < OTHER / 2 + by;
+  }
+
+  /** The edges of where the car can go. They never jump. */
+  bounds(s: number): [number, number] {
+    const [lo, hi] = this.edges(s);
+    const m = this.meet(s);
+    if (!m) return [lo, hi];
+    const open = smooth(clamp((s - m.from + 30) / 36, 0, 1)) * (1 - smooth(clamp((s - m.close) / (m.to - m.close), 0, 1)));
+    return [-ROAD_HALF - OTHER * open, hi];
   }
 
   /** The nearest place on the road to a point, and how far to its side. It never doubles back, so there's only one worth finding. */
@@ -236,6 +292,7 @@ export class Road {
       this.ramps = this.ramps.filter((o) => o.s > from - 20);
       this.corners = this.corners.filter((c) => c.end > from);
       this.bends = this.bends.filter((b) => b.end > from);
+      this.meets = this.meets.filter((m) => m.to + SEEN + 60 > from);
     }
   }
 
@@ -260,7 +317,62 @@ export class Road {
   /** In the middle of its lane: it only leaves it to change lanes, or to get round something. See Game.move. */
   private car(meet: number, lane: number, { truck = false, order = 0, from = null as number | null } = {}) {
     const x = lane * LANE;
-    this.traffic.push({ meet, lane: x, s: meet, x, y: 0, width: truck ? 2.3 : 1.75, length: truck ? 9 : 4.2, height: truck ? 3.8 : 1.4, order, from: from === null ? null : from * LANE, signal: 0, beside: false, bumped: false });
+    this.traffic.push({ meet, lane: x, s: meet, x, y: 0, width: truck ? 2.3 : 1.75, length: truck ? 9 : 4.2, height: truck ? 3.8 : 1.4, order, from: from === null ? null : from * LANE, signal: 0, beside: false, bumped: false, oncoming: false });
+  }
+
+  private facing(meet: number, lane: 0 | 1, hard: number) {
+    this.car(meet, 0, { truck: this.random() < 0.12 + 0.16 * hard });
+    Object.assign(this.traffic.at(-1)!, { lane: ONCOMING[lane], oncoming: true });
+  }
+
+  /** Another road comes alongside, its traffic coming the other way, and this side is shut now and then. Ends where the next corner can start. */
+  private meeting(from: number, hard: number, late: number) {
+    const { random } = this;
+    const v = baseSpeed(from);
+    const M = T.meet;
+    const first = !this.meets.length && from < M.first * 2;
+    let s = this.pack(from + v * 1.6, 2, hard, [-1, 0, 1]);
+    // The land's built in lengths of 48, and the two are joined for a whole number of them.
+    const a = Math.ceil(Math.max(from + 170, s - 20) / 48) * 48 + PAINT;
+    const hardest = first ? 0 : Math.min(Math.max(hard - 0.65, 0) * 1.1 + late * 0.75, 1);
+    const shut = Math.floor(mix(M.shut, hardest) + random() * 0.99);
+    // Some to be seen before there's any need to be among them
+    for (let at = a - 130; at < a + v * 0.5; at += v * (0.7 + random() * 0.6)) this.facing(at, random() < 0.5 ? 0 : 1, hard);
+    s = a + v * mix(M.ahead, hardest);
+    let was = 0;
+    const kinds = (['hole', 'rocks', 'works'] as const).map((k) => [random(), k] as const).sort((p, q) => p[0] - q[0]);
+    for (let i = 0; i < shut; i++) {
+      const kind = kinds[i % 3]![1];
+      const length = { hole: 13, rocks: 8, works: 22 }[kind];
+      // The near lane first: it's a long way to the far one from the other side of the road
+      const clear = i && random() < mix(M.far, hardest) ? 1 : 0;
+      s += length / 2;
+      if (i) {
+        // Someone in the way that was clear: over to the other lane, or back to this side
+        const middle = s - length / 2 - v * mix(M.apart, hardest) * 0.5;
+        if (random() < mix(M.between, hardest) && was === clear) {
+          this.facing(middle, was as 0 | 1, hard);
+          this.way.push({ s: middle, x: -LANE });
+        } else if (was === clear) this.facing(middle, clear ? 0 : 1, hard);
+      }
+      this.blocks.push({ s, from: -ROAD_HALF, to: ROAD_HALF, kind, length, ramp: null, open: ONCOMING[clear]!, beside: false });
+      this.way.push({ s: s - length / 2 - 14, x: ONCOMING[clear]! }, { s: s + length / 2 + 6, x: ONCOMING[clear]! });
+      const by = s + (random() - 0.5) * (length + 8);
+      this.facing(by, clear ? 0 : 1, hard);
+      if (random() < mix(M.pair, hardest)) this.facing(by + 16 + random() * 8, clear ? 0 : 1, hard);
+      was = clear;
+      s += length / 2 + v * mix(M.apart, hardest);
+    }
+    const end = this.blocks.at(-1)!;
+    const past = end.s + end.length / 2;
+    const b = Math.ceil((past + v * 1.15 + PAINT) / 48) * 48 - PAINT;
+    this.way.push({ s: past + v * 0.75, x: 0 });
+    this.meets.push({ from: a, to: b, close: past + v * 0.35 });
+    // More, going by on their own road
+    for (let at = b + 10; at < b + 150; at += v * (0.6 + random() * 0.5)) this.facing(at, random() < 0.5 ? 0 : 1, hard);
+    // Cars going this way start well past what they'd have had to go round
+    s = this.pack(Math.max(b + 70, end.s + 185), 2, hard, [-1, 0, 1]);
+    return Math.max(s, b + SEEN - v * 1.5);
   }
 
   /** Rows of traffic with one lane through, which moves. Ends where the last row is. */
@@ -339,6 +451,10 @@ export class Road {
       this.car(s, 0);
       this.way.push({ s: from, x: 0 }, { s, x: this.luck() < 0.5 ? -LANE : LANE });
       s = this.pack(s + v * 1.8, 3, 0, [-1, 0, 1]);
+    } else if (from > T.meet.first && --this.due < 0) {
+      const [least, most] = T.meet.rest;
+      this.due = least + Math.floor(random() * (most - least + 1));
+      s = this.meeting(from, hard, late);
     } else {
       const count = 2 + Math.floor(random() * 0.8 + hard * 1.4);
       const narrow = n === 2 || (n > 3 && random() < 0.3) ? side() : 0;
@@ -413,7 +529,7 @@ export class Road {
         const [p, q] = [a.s + (a.ramp ? length + v * time : 4), b.s - (b.ramp ? 4 : 6)];
         x += (b.x - a.x) * smooth(clamp((s - p) / Math.max(q - p, 1), 0, 1));
       }
-      const [lo, hi] = this.edges(s);
+      const [lo, hi] = this.bounds(s);
       this.coins.push({ s, x: clamp(x, lo + 1.3, hi - 1.3), y: Math.max(y, 0) });
     }
   }
@@ -481,7 +597,7 @@ export class Game {
 
   /** As far left and right as the car can go. */
   private get limits() {
-    const [lo, hi] = this.road.edges(this.s);
+    const [lo, hi] = this.road.bounds(this.s);
     const half = CAR.width / 2 + 0.1;
     return [lo + half, hi - half] as const;
   }
@@ -537,6 +653,13 @@ export class Game {
   /** Traffic keeps a share of the car's own speed, so it's always met where it was meant to be. */
   private move() {
     for (const v of this.road.traffic) {
+      if (v.oncoming) {
+        v.s = v.meet + (v.meet - this.s) * T.meet.speed;
+        const m = this.road.meet(v.s);
+        v.x = v.lane - (m ? this.road.gap(m, v.s) : 0);
+        v.y = m ? this.road.rise(m, v.s) : 0;
+        continue;
+      }
       const away = (v.meet - this.s) / baseSpeed(v.meet);
       v.s = v.meet - (v.meet - this.s) * T.traffic;
       v.x = v.lane;
@@ -735,12 +858,24 @@ export class Game {
     for (const o of this.road.blocks) {
       const tree = o.kind === 'tree';
       // A hole only counts once the car's middle is over it.
-      const reach = o.length / 2 + (tree ? CAR.length / 2 - 0.2 : 0);
-      if (Math.abs(o.s - this.s) > reach || this.y > (tree ? 0.8 : 0.1)) {
+      const reach = o.length / 2 + (o.kind === 'hole' ? 0 : CAR.length / 2 - 0.2);
+      if (Math.abs(o.s - this.s) > reach || this.y > (tree ? 0.8 : o.kind === 'hole' ? 0.1 : 9)) {
         o.beside = false;
         continue;
       }
       const over = Math.min(this.x + CAR.width / 2 - o.from, o.to - this.x + CAR.width / 2);
+      if (o.kind === 'rocks' || o.kind === 'works') {
+        if (over <= 0) continue;
+        if (over > 0.6) return this.crash(o.kind === 'rocks' ? 'Hit rocks' : 'Hit roadworks');
+        // Clipped, and thrown off to the way past
+        this.x = o.from - CAR.width / 2 - 0.05;
+        this.vx = -7;
+        this.aim = this.x - 0.7;
+        if (!o.beside) this.events.push({ type: 'bump' });
+        o.beside = true;
+        this.slow = Math.max(this.slow, 0.5);
+        continue;
+      }
       if (over > (tree ? 0.6 : CAR.width * 0.5) && !(tree && o.beside)) {
         this.fell = !tree;
         return this.crash(tree ? 'Hit a tree' : 'Fell in a hole');
