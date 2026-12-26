@@ -137,6 +137,7 @@ function frame(now: number) {
   }
   if (idle && view.ready) view.prepare((next ??= new Game(controls)));
   score.set(game.coins);
+  score.step(dt);
   write(best, record ? String(record) : '');
 }
 requestAnimationFrame(frame);

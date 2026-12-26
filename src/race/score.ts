@@ -1,10 +1,13 @@
+/** Seconds. */
+const JUMP = 0.26;
+
 /** The number of coins. It changes several times a second, right over a game that has no time to spare, so nothing's
  * ever written: every digit is there from the start, painted once in white and once in gold, and they're only moved
  * about. That can be left to the graphics; new text would have to be laid out and painted again for each coin. */
 export class Score {
   private places: HTMLElement[][];
   private shown = 0;
-  private jump: Animation[] = [];
+  private left = 0; // of the jump
 
   constructor(private el: HTMLElement) {
     const [white, gold] = [...el.children].map((set) => [...set.children].map((place) => place.firstElementChild as HTMLElement)) as [HTMLElement[], HTMLElement[]];
@@ -29,14 +32,18 @@ export class Score {
 
   /** A jump and a flash of gold, for each coin. */
   pop() {
-    if (!this.jump.length) {
-      const how = { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' };
-      this.jump = [this.el.animate([{ transform: 'scale(1.24)' }, { transform: 'none' }], how), this.el.lastElementChild!.animate([{ opacity: 1 }, { opacity: 0 }], how)];
-    }
-    for (const a of this.jump) {
-      a.currentTime = 0;
-      a.play();
-    }
+    this.left = JUMP;
+  }
+
+  /** Moves the jump on, along with the game's own frame. It mustn't be left to the browser to animate: on an iPhone
+   * whose screen can go faster than 60 a second, that speeds the screen up, and while it lasts the game's frames come
+   * unevenly, 12 and then 21 milliseconds apart. None are late, but every coin looks like a stutter. */
+  step(dt: number) {
+    if (!this.left) return;
+    this.left = Math.max(this.left - dt, 0);
+    const k = (this.left / JUMP) ** 3;
+    this.el.style.transform = k ? `scale(${1 + 0.24 * k})` : '';
+    (this.el.lastElementChild as HTMLElement).style.opacity = k ? String(k) : '';
   }
 
   /** For anyone listening. */
