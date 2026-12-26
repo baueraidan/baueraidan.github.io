@@ -45,7 +45,7 @@ const FEEL = [
   { wide: 23, open: 0.028, color: '#ffcf3a', and: '#ff7ad0' },
 ] as const;
 /** The glints off a coin that's worth one, two and three. */
-const GLINTS = [['#ffd24a', '#fff0a8', '#ffab2e'], ['#3fd0ff', '#d8fbff', '#2b8cff'], ['#ff6ee0', '#ffe0fa', '#c04bff']].map((l) => l.map((c) => new THREE.Color(c)));
+const GLINTS = [['#ffd24a', '#fff0a8', '#ffab2e'], ['#ff8a2a', '#ffe2c4', '#ff5a14'], ['#3fd0ff', '#d8fbff', '#2b8cff']].map((l) => l.map((c) => new THREE.Color(c)));
 const COLORS = FEEL.map((f) => [f.color, f.color, f.and, '#fff6dc'].map((c) => new THREE.Color(c)));
 
 const MANY = 520;
@@ -360,7 +360,7 @@ export class View {
       let size = 1;
       if (!over) for (const v of road.traffic) if (!(v.haul && c.y > clamp((c.s - v.s + v.length / 2) / TUNING.haul.length, 0, 1) * TUNING.haul.height - 0.3) && Math.abs(v.x - c.x) < v.width / 2 + 0.9 && c.y < v.height + 0.3) size = Math.min(size, smooth(Math.abs(v.s - c.s) - v.length / 2, 1, 7));
       return size;
-    }, nose, this.camera.quaternion, { worth: game.worth, left: game.boost, reach: game.reach }, this.still.matches);
+    }, nose, this.camera.quaternion, { worth: game.worth, left: game.boost }, this.still.matches);
     if (!this.ready) this.coins.warm();
   }
 

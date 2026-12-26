@@ -16,14 +16,14 @@ const [BETTER, WORSE, SWAP] = [0.36, 0.24, 0.3];
 const SPREAD = 420;
 
 type Taken = { x: number; up: number; s: number; age: number; kind: number };
-/** 0 for gold, 1 for blue, 2 for pink: one less than it's worth. */
+/** 0 for gold, 1 for orange, 2 for blue: one less than it's worth. */
 type Kind = { now: number; was: number; since: number };
-export type Boost = { worth: number; /** seconds of it */ left: number; /** where it'll run out */ reach: number };
+export type Boost = { worth: number; /** seconds of it */ left: number };
 
-// Gold, blue or pink, from its dark parts to its light
+// Gold, orange or blue, from its dark parts to its light
 const TINT = `vec3 kindTint(float k,float t){
-  vec3 g=mix(vec3(.72,.24,.005),vec3(1.,.66,.1),t), b=mix(vec3(0.,.13,.75),vec3(.3,.93,1.),t), p=mix(vec3(.5,.01,.55),vec3(1.,.42,.86),t);
-  return k<.5?mix(g,b,k*2.):mix(b,p,k*2.-1.);
+  vec3 g=mix(vec3(.72,.24,.005),vec3(1.,.66,.1),t), o=mix(vec3(.74,.1,.012),vec3(1.,.31,.07),t), b=mix(vec3(.04,.29,.66),vec3(.24,.66,.95),t);
+  return k<.5?mix(g,o,k*2.):mix(o,b,k*2.-1.);
 }`;
 
 /** A gold coin: a raised rim, and a star on each face. */
@@ -59,8 +59,8 @@ export class Coins {
   private rings: THREE.InstancedMesh;
   private taken: Taken[] = [];
   private kinds = new WeakMap<Coin, Kind>();
-  private left = 0; // of the boost
-  private began = { s: 0, time: -Infinity };
+  /** What they're all turning into, and where the car was when that began. */
+  private turning = { to: 0, s: 0, time: -Infinity };
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private spin = new THREE.Quaternion();
@@ -76,7 +76,7 @@ export class Coins {
       made.fragmentShader = made.fragmentShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vKind;\n${TINT}`)
         .replace('#include <color_fragment>', 'float kinder=min(vKind.x*2.,1.); vec3 tint=mix(vColor.rgb,kindTint(vKind.x,vKind.z),kinder); diffuseColor.rgb=mix(tint,vec3(1.),vKind.y*.55);')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=mix(totalEmissiveRadiance,tint*.42,kinder)+vKind.y*.28;');
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=mix(totalEmissiveRadiance,tint*.3,kinder)+vKind.y*.28;');
     };
     this.gold = new THREE.InstancedMesh(shape(), metal, MANY);
     const flat = (fragment: string, more: THREE.ShaderMaterialParameters, count: number) => new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -104,17 +104,16 @@ export class Coins {
 
   clear() {
     this.taken = [];
-    this.left = 0;
-    this.began.time = -Infinity;
+    this.turning = { to: 0, s: 0, time: -Infinity };
   }
 
-  /** What one is just now. In a boost they change one after another from the car on, as far as it'll last: any past
-   * that would only change back. */
-  private kind(c: Coin, time: number, { worth, reach }: Boost) {
+  /** What one is just now. They change one after another from the car on. */
+  private kind(c: Coin, time: number) {
+    const { to, s, time: began } = this.turning, due = time >= began + Math.max(c.s - s, 0) / SPREAD;
     let k = this.kinds.get(c);
-    if (!k) this.kinds.set(c, (k = { now: 0, was: 0, since: -Infinity }));
-    // A little give, or one right at the end could go to and fro
-    const next = c.s > reach + (k.now ? 4 : 1) ? 0 : time > this.began.time + Math.max(c.s - this.began.s, 0) / SPREAD ? worth - 1 : k.now;
+    // One that's only now come into sight is already as it should be
+    if (!k) this.kinds.set(c, (k = { now: to, was: to, since: -Infinity }));
+    const next = due ? to : k.now;
     if (next !== k.now) [k.was, k.now, k.since] = [k.now, next, time];
     return k;
   }
@@ -124,16 +123,18 @@ export class Coins {
     const { m, q, spin, p, size, up, gold, dark, rings } = this;
     const shade = new THREE.Color();
     const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-    if (boost.left > this.left + 0.05) this.began = { s, time };
-    this.left = boost.left;
+    // Back to gold a moment early: one's never worth less than it looks
+    const to = boost.left > WORSE * SWAP ? boost.worth - 1 : 0;
+    if (to !== this.turning.to) this.turning = { to, s, time };
     let [n, k, r] = [0, 0, 0];
     for (const c of coins) {
       if (n >= MANY - RINGS) break;
       if (c.s < s - 14 || c.s > s + 230) continue;
+      // Even one that's hidden just now has to keep up
+      const kind = this.kind(c, time), better = kind.now > kind.was;
       // Growing out of the distance, one after another in a wave
       const near = smooth(s + 230 - c.s, 0, 60) * room(c);
       if (near < 0.01) continue;
-      const kind = this.kind(c, time, boost), better = kind.now > kind.was;
       const f = Math.min((time - kind.since) / (better ? BETTER : WORSE), 1);
       // Better: a whole turn more, a flash and a swell. Worse: half a turn, and it only shrinks.
       const swell = lerp(SIZE[kind.was]!, SIZE[kind.now]!, smooth(f, 0, 0.6)) * (1 + (better ? 0.38 : -0.12) * Math.sin(Math.PI * f));
@@ -146,7 +147,7 @@ export class Coins {
       if (shows || flash) {
         // A soft glow round it, small enough to clear the road
         rings.setMatrixAt(r, m.compose(p, eye, size.setScalar(near * 0.97)));
-        rings.setColorAt(r++, shade.setRGB((0.45 + 0.25 * shows + flash * 0.4) * near, shows / 2, 1));
+        rings.setColorAt(r++, shade.setRGB((0.3 + 0.15 * shows + flash * 0.4) * near, shows / 2, 1));
       }
       if (c.y > 0.3) continue;
       // Thinner as it turns its edge

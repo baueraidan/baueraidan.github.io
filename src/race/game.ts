@@ -830,11 +830,6 @@ export class Game {
     return this.boost <= 0 ? 1 : this.boostTier === 4 ? 3 : 2;
   }
 
-  /** About where it'll be when the boost runs out. */
-  get reach() {
-    return this.boost > 0 ? this.s + this.boost * baseSpeed(this.s) * (1 + T.boost[this.boostTier]!.speed) : -Infinity;
-  }
-
   private collect() {
     const { wide, high, along } = T.coins;
     this.road.coins = this.road.coins.filter((c) => {
