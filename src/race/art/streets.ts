@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OTHER, ROAD_HALF, SEEN, type Meet } from '../game';
 import type { Region } from '../journey';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bake, blend, FLOW, glowing, hue, weave, type Bakeds, type Lamp } from './baked';
+import { bake, blend, FLOW, flowing, glowing, hue, weave, type Bakeds, type Lamp } from './baked';
 import type { Ground, Site, Works } from './built';
 import { every, setter, type Extra } from './halls';
 import { clamp, Kit, lerp, noise, seeded, smooth } from './kit';
@@ -106,7 +106,7 @@ const festival: Place = (g, site, w, k, here) => {
   const kit = new Kit(), bright = new Kit(), more = nothing();
   const edge = (s: number, side: number) => (side < 0 ? here.left(s) : g.road.edges(s)[1]);
   const lamps: Lamp[] = [];
-  for (const [s] of every(0, 8, { from: from - 16, to: to + 16 })) for (const side of [-1, 1]) lamps.push({ p: g.place(s + 2, (side < 0 ? -1 : 1) * (Math.abs(edge(clamp(s, from, to), side)) + 2.5), 2.7), c: hue('#ffb45a').multiplyScalar(1.7), r: 3.6 });
+  for (const [s] of every(0, 8, { from: from - 16, to: to + 16 })) for (const side of [-1, 1]) lamps.push({ p: g.place(s + 2, (side < 0 ? -1 : 1) * (Math.abs(edge(clamp(s, from, to), side)) + 3.8), 2.7), c: hue('#ffb45a').multiplyScalar(1.7), r: 3.6 });
   for (const [s] of every(0, 12, { from: from - 12, to: to + 12 })) lamps.push({ p: g.place(s, 0, 9), c: hue('#ff8a48').multiplyScalar(0.7), r: 9 });
   const ball = new THREE.SphereGeometry(1, 8, 5).scale(1, 1.2, 1), tiny = new THREE.SphereGeometry(1, 6, 4).scale(1, 1.2, 1), cap = drum(0.45, 0.45, 0.25, 5);
   const lampion = (p: THREE.Vector3, size: number, c: string, much = 0.42) => {
@@ -115,9 +115,9 @@ const festival: Place = (g, site, w, k, here) => {
     if (size > 0.3) for (const y of [-1.2, 1.2]) kit.add(cap, '#241820', new THREE.Matrix4().makeScale(size, size, size).setPosition(p.x, p.y + y * size, p.z));
     glow.disc(p, size * 8, c, much);
   };
-  // Stalls: a lit counter under a striped cloth, with goods heaped on it. Someone's in front of most
+  // Stalls: a lit counter under a striped cloth, with goods heaped on it. Someone's in front of most, clear of the cloth
   for (const [s, i] of every(4, 8, site)) for (const side of [-1, 1]) {
-    const d = edge(s, side) + side * 3.6;
+    const d = edge(s, side) + side * 4.9;
     if (here.much(s) < 0.75 || g.road.apart(s, d, 5) || Math.abs(edge(s + 4, side) - edge(s - 4, side)) > 0.8) continue;
     const n = i * 2 + (side > 0 ? 1 : 0), [a, b] = CLOTHS[round(n * 5 + 1, 6)]!, on = (x: number, y: number, z: number) => at(s + x, d + side * z, y);
     kit.add(new THREE.BoxGeometry(1.2, 1.1, 5.4), '#8a5a3c', on(0, 0.55, -0.6)).add(new THREE.BoxGeometry(1.5, 0.12, 5.7), '#c89058', on(0, 1.15, -0.6)).add(new THREE.BoxGeometry(0.1, 3.2, 5.6), '#a86a44', on(0, 1.6, 2));
@@ -141,9 +141,9 @@ const festival: Place = (g, site, w, k, here) => {
     if (n % 3 === 0) for (let q = 0; q < 5; q++) kit.add(new THREE.SphereGeometry(0.32, 7, 5).scale(0.9, 1.15, 0.4), ['#fff', '#ffd0d8', '#f04a3c'][q % 3]!, on(-2 + q, 2.45, 1.8));
     else for (let q = 0; q < 4; q++) lampion(g.place(s - 2.2 + q * 1.45, d - side * 2.55, tall - 0.75), 0.23, q % 2 ? '#ff8a3a' : '#ff5a3a', 0.3);
     glow.disc(g.place(s, d - side * 0.4, 2.5), 6.5, '#ffb050', 0.55);
-    glow.pool((u, v) => g.place(s + v * 4.4, edge(s, side) - side * 0.7 + u * 3.6, 0.06), '#ff9a48', 0.4);
+    glow.pool((u, v) => g.place(s + v * 4.4, edge(s, side) - side * 0.4 + u * 4.2, 0.06), '#ff9a48', 0.4);
     for (let q = 0; q < 2; q++) if (r() < 0.62) {
-      const x = -2 + q * 2.4 + r() * 1.4, z = -2.05 - r() * 0.5, tall1 = 0.85 + r() * 0.25, robe = ['#3a5ab0', '#c8485a', '#f0e0c8', '#5a8a7a', '#8a5ab0', '#e0a03c'][Math.floor(r() * 6)]!;
+      const x = -2 + q * 2.4 + r() * 1.4, z = -3.15 - r() * 0.65, tall1 = 0.85 + r() * 0.25, robe = ['#3a5ab0', '#c8485a', '#f0e0c8', '#5a8a7a', '#8a5ab0', '#e0a03c'][Math.floor(r() * 6)]!;
       kit.add(drum(0.17, 0.33, 1.25, 6, true), robe, on(x, 0.62 * tall1, z)).add(drum(0.29, 0.29, 0.2, 6, true), '#fff0d0', on(x, 0.85 * tall1, z)).add(new THREE.SphereGeometry(0.2, 6, 4), '#ffd8b8', on(x, 1.42 * tall1, z)).add(new THREE.SphereGeometry(0.23, 6, 4).translate(0, 0.05, 0), '#241a20', at(s + x - 0.04, d + side * (z - 0.05), 1.44 * tall1));
     }
   }
@@ -227,7 +227,7 @@ const PICTURES: { rim: string; strokes: Stroke[] }[] = [
   ] },
 ];
 const drawn: { light: THREE.BufferGeometry; back: THREE.BufferGeometry }[] = [];
-/** One of the pictures, five or so metres each way from its middle, on a dark disc in a ring of light. */
+/** One of the pictures, five or so metres each way from its middle, on a dark board with a line of light round it. */
 function picture(i: number) {
   if (drawn[i]) return drawn[i]!;
   const { rim, strokes } = PICTURES[i]!, light = new Kit(), back = new Kit(), SIZE = 4.4;
@@ -235,8 +235,8 @@ function picture(i: number) {
     const curve = new THREE.CatmullRomCurve3(p.map(([x, y]) => V(x * SIZE, y * SIZE, 0.3)), !!shut, 'catmullrom', 0.5), n = Math.max(6, Math.round(curve.getLength() * 1.6));
     light.add(new THREE.TubeGeometry(curve, n, 0.19 * wide, 5, !!shut), blend(c, '#fff', 0.06).getStyle());
   }
-  light.add(new THREE.TorusGeometry(5.45, 0.17, 5, 40).translate(0, 0, 0.3), rim);
-  back.add(drum(5.8, 5.8, 0.36, 36).rotateX(Math.PI / 2), '#1a1444').add(new THREE.TorusGeometry(5.8, 0.2, 5, 36), '#4a4090');
+  for (const [x, y, w, h] of [[0, 4.75, 10.2, 0.26], [0, -4.75, 10.2, 0.26], [-5, 0, 0.26, 9.7], [5, 0, 0.26, 9.7]] as const) light.add(new THREE.BoxGeometry(w, h, 0.26).translate(x, y, 0.3), rim);
+  back.add(new THREE.BoxGeometry(10.9, 10.2, 0.5), '#1a1444');
   return (drawn[i] = { light: glowing(light.merge(), 1.5), back: back.merge() });
 }
 
@@ -259,7 +259,7 @@ const neon: Place = (g, site, _w, k, here) => {
     }
   }
   // Towers out of the water on either side, near and far
-  const shapes: THREE.BufferGeometry[] = [], ribs: THREE.BufferGeometry[] = [], trimmed = new Kit(), bands = new Kit();
+  const shapes: THREE.BufferGeometry[] = [], ribs: THREE.BufferGeometry[] = [], screens: THREE.BufferGeometry[] = [], trimmed = new Kit(), bands = new Kit();
   const tower = (s: number, d: number, wide: number, high: number, kind: number, turn: number) => {
     const v = g.place(s, d), foot = -22, base = g.road.y(s), round = kind % 5 === 1, seed = (kind * 0.137) % 1;
     const wall = ['#1e1c62', '#161f66', '#2e1a6c', '#241c5a'][kind % 4]!;
@@ -306,12 +306,41 @@ const neon: Place = (g, site, _w, k, here) => {
       bands.add(round ? new THREE.TorusGeometry(ww / 2 + 0.75, 0.16, 4, 28).rotateX(Math.PI / 2) : new THREE.BoxGeometry(ww + 2, 0.3, ll + 2), c, m.clone().multiply(new THREE.Matrix4().makeTranslation(0, top - 0.45, 0)));
       return y0 + hh;
     };
-    const total = base + high - foot, long = wide * 0.9;
+    // Billboards up the sides that are seen from the road: some of them screens, some drawn in light
+    const boards = (x: number, z: number, ww: number, ll: number, top: number) => {
+      const out = -Math.sign(d), here1 = at(s, d, 0, turn).setPosition(v.x, 0, v.z).multiply(new THREE.Matrix4().makeTranslation(x, 0, z));
+      for (const front of [true, false]) {
+        const across = (front ? ww : ll) * 0.84;
+        let up = base + 3.5 + r() * 3;
+        for (let q = 0; q < 3; q++) {
+          const lit1 = r() < 0.34, h = lit1 ? Math.min(across * 0.94, 10.2) : Math.min(across * (0.42 + r() ** 1.5 * 1.1), 17), w1 = lit1 ? h / 0.94 : across;
+          if (up + h > top - 1.5) break;
+          const place = here1.clone().multiply(front ? new THREE.Matrix4().makeTranslation(0, up + h / 2, ll / 2 + 1.25) : new THREE.Matrix4().makeRotationY((out * Math.PI) / 2).setPosition(out * (ww / 2 + 1.25), up + h / 2, 0));
+          const which = Math.floor(r() * 6), tone = [AMBER, PINK, CYAN, VIOLET, '#ff9ad8', '#ff5aa0'][which]!;
+          if (lit1) {
+            const { light, back } = picture(which), size = place.clone().multiply(new THREE.Matrix4().makeScale(w1 / 10.9, w1 / 10.9, 1));
+            put(light.clone().applyMatrix4(size), k.solid);
+            trimmed.add(back, '#251a58', size);
+          } else {
+            const face = new THREE.PlaneGeometry(w1, h), uv = face.attributes.uv!, seed1 = 0.1 + r() * 0.8;
+            face.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
+            face.deleteAttribute('uv');
+            screens.push(flowing(face, (i) => [(uv.getX(i) * 2 - 1) * (w1 / h), uv.getY(i) * 2 - 1, which + seed1, FLOW.screen]).applyMatrix4(place.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.32))));
+            trimmed.add(new THREE.BoxGeometry(w1 + 0.7, h + 0.7, 0.5), '#3a2f80', place);
+          }
+          glow.disc(V(0, 0, 1.2).applyMatrix4(place), Math.max(w1, h) * 1.5, tone, 0.2);
+          up += h + 1.6 + r() * 7;
+        }
+      }
+    };
+    const total = base + high - foot, long = wide * 0.9, close = Math.abs(d) < 62 && !round;
     let y = body(0, 0, foot, wide, long, total, kind % 4 === 3);
     if (!round && kind % 3 === 1) {
       // Another against it, lower, further out to the street and nearer
       body(-Math.sign(d) * wide * 0.42, long * 0.38, foot, wide * 0.62, long * 0.7, total * (0.56 + 0.16 * seed), false);
+      if (close) boards(-Math.sign(d) * wide * 0.42, long * 0.38, wide * 0.62, long * 0.7, foot + total * (0.56 + 0.16 * seed));
     } else {
+      if (close) boards(0, 0, wide, long, base + high);
       if (kind % 3) y = body(0, 0, y, wide * 0.72, long * 0.72, total * 0.17, false);
       if (kind % 3 > 1) y = body(0, 0, y, wide * 0.44, long * 0.44, total * 0.11, false);
     }
@@ -325,19 +354,10 @@ const neon: Place = (g, site, _w, k, here) => {
     tower(s + r() * 7, side * (27 + clear + r() * 8 + wide / 2), wide, 12 + r() ** 1.5 * 46, i * 2 + (side > 0 ? 1 : 0) + 400, r() * 0.3);
     if (r() < 0.75) tower(s + 12, side * (72 + clear + r() * 34), 20 + r() * 9, 48 + r() * 64, i * 2 + (side > 0 ? 3 : 0) + 401, r() * 0.5);
   }
+  if (screens.length) put(bake(mergeGeometries(screens)!, [], hue('#ffffff')), k.flow);
   if (shapes.length) {
     put(bake(mergeGeometries(shapes)!, [], hue('#ffffff')), k.flow);
     put(bake(mergeGeometries(ribs)!, [], hue('#ffffff')), k.solid);
-  }
-  // Now and then a picture in lights
-  for (const [s, i] of every(40, 104, site)) {
-    const side = i % 2 ? 1 : -1;
-    if (here.much(s) < 0.95 || (here.meet && side < 0 && !here.both)) continue;
-    const d = (side < 0 ? here.left(s) : ROAD_HALF) + side * 9, { light, back } = picture(((i * 5) % 6 + 6) % 6), up = 9.5 + (i % 3) * 1.6, m = at(s, d, up, side * -0.22);
-    for (const [shape, material] of [[light, k.solid]] as const) { const one = shape.clone().applyMatrix4(m); put(one, material); }
-    trimmed.add(back, (_x, y) => blend('#1a1444', '#3a2a78', smooth(y, -5, 6)), m);
-    trimmed.add(drum(0.28, 0.4, up + 22, 8, true), '#5a50a8', at(s + 0.5, d, (up - 22) / 2));
-    glow.disc(g.place(s - 0.6, d, up), 17, PICTURES[((i * 5) % 6 + 6) % 6]!.rim, 0.3);
   }
   // A hoop of light over the road, less often, and a road that crosses overhead
   for (const [s, i] of every(92, 156, site)) {

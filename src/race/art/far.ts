@@ -7,7 +7,7 @@ import { clamp, seeded, smooth } from './kit';
 
 /** What's further off than the land goes: balloons over the fields, fire flowers over a festival, falling stars. */
 
-const [BALLOONS, WIDE] = [64, 1500];
+const [BALLOONS, WIDE] = [110, 2400];
 const CLOTHS = [
   ['#ff4a3a', '#fff2d8', '#ffb43a'], ['#2f7ae0', '#fff2d8', '#ffd24a'], ['#ff7ab0', '#fff2d8', '#c83a80'], ['#ffc22e', '#ff6a30', '#fff2d8'], ['#6a48d8', '#ffc8ec', '#fff2d8'], ['#2aa890', '#fff2d8', '#ffe06a'], ['#e8385a', '#ff9a3a', '#ffe48a'], ['#3ab0e8', '#2a58b8', '#fff2d8'], ['#ffffff', '#ff5a4a', '#2f6ac0'],
 ] as const;
@@ -51,7 +51,9 @@ export class Far {
   readonly balloons: THREE.Mesh;
   private put: THREE.InstancedBufferAttribute;
   private way: THREE.InstancedBufferAttribute;
-  private spots: { x: number; z: number; up: number; size: number; /** the height it's over, once it's here */ over: number | null }[];
+  private cloths: THREE.InstancedBufferAttribute[];
+  private spots: { x: number; z: number; up: number; size: number; /** the height it's over, once it's here */ over: number | null; tones: THREE.Color[] }[];
+  private haze = { value: new THREE.Color() };
   private last = new THREE.Vector3(1e9, 0, 0);
   private sparks: THREE.Mesh;
   private lights = new Glows();
@@ -68,16 +70,20 @@ export class Far {
     // How much of it there is to see, and which way it leans
     this.way = new THREE.InstancedBufferAttribute(new Float32Array(BALLOONS * 3), 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('put', this.put).setAttribute('way', this.way);
-    (['one', 'two', 'trim'] as const).forEach((name, i) => g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: BALLOONS }, (_, k) => new THREE.Color(CLOTHS[(k * 4 + Math.floor(k / 9)) % CLOTHS.length]![i]!).toArray()).flat()), 3)));
+    this.cloths = (['one', 'two', 'trim'] as const).map((name) => {
+      const a = new THREE.InstancedBufferAttribute(new Float32Array(BALLOONS * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute(name, a);
+      return a;
+    });
     g.instanceCount = BALLOONS;
     // Spread evenly over the country, and from well over the road to far up
-    this.spots = Array.from({ length: BALLOONS }, (_, i) => ({ x: ((i * 0.7548777 + r() * 0.06) % 1) * WIDE, z: ((i * 0.5698403 + r() * 0.06) % 1) * WIDE, up: 56 + ((i * 0.618034) % 1) ** 1.35 * 210, size: 9 + r() * 6, over: null }));
+    this.spots = Array.from({ length: BALLOONS }, (_, i) => ({ x: ((i * 0.7548777 + r() * 0.06) % 1) * WIDE, z: ((i * 0.5698403 + r() * 0.06) % 1) * WIDE, up: 56 + ((i * 0.618034) % 1) ** 1.35 * 210, size: 9 + r() * 6, over: null, tones: CLOTHS[(i * 4 + Math.floor(i / 9)) % CLOTHS.length]!.map((c) => new THREE.Color(c)) }));
     this.balloons = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      transparent: true, uniforms: { sun: air.sun },
-      vertexShader: `attribute float part; attribute vec4 put; attribute vec3 way; varying float seen; attribute vec3 one, two, trim; uniform vec3 sun; varying vec3 c;
+      transparent: true, uniforms: { sun: air.sun, haze: this.haze },
+      vertexShader: `uniform vec3 haze; attribute float part; attribute vec4 put; attribute vec3 way; varying float seen; attribute vec3 one, two, trim; uniform vec3 sun; varying vec3 c;
         void main(){ vec3 tone=part<.5?one:part<1.5?two:part<2.5?trim:vec3(.36,.16,.05); float l=smoothstep(-.7,.9,dot(normal,normalize(sun)));
           c=tone*mix(vec3(.5,.42,.72),vec3(1.12,1.06,.96),l)+tone*vec3(.2,.1,.02)*smoothstep(.2,-1.2,position.y)*step(part,2.5);
-          vec3 q=position; q.xz+=way.yz*(q.y-1.); q.y-=dot(way.yz,position.xz); seen=way.x; gl_Position=projectionMatrix*viewMatrix*vec4(q*put.w+put.xyz,1.); }`,
+          vec3 q=position; q.xz+=way.yz*(q.y-1.); q.y-=dot(way.yz,position.xz); seen=way.x; vec4 v=viewMatrix*vec4(q*put.w+put.xyz,1.); c=mix(c,haze,.62*smoothstep(150.,1200.,length(v.xyz))); gl_Position=projectionMatrix*v; }`,
       fragmentShader: `varying vec3 c; varying float seen; void main(){ if(seen<.004) discard; gl_FragColor=vec4(c,seen);
         #include <colorspace_fragment>
         }`,
@@ -93,24 +99,31 @@ export class Far {
   update(eye: THREE.Vector3, road: Road, trip: Journey, s: number, time: number, inside: number, still: boolean) {
     const dt = Math.min(Math.max(time - this.was, 0), 0.1);
     this.was = time;
-    // They come and go only where they can't be seen to: behind, or so far ahead they're lost in the haze
-    const inside1 = 1 - smooth(inside, 0.2, 0.8), h0 = road.at(s).h, jumped = this.last.distanceTo(eye) > 120;
+    // They come out of the distance as specks and stay till they've gone by. Whether one's there is settled only where it
+    // can't be seen: behind, or too far off to make out.
+    const h0 = road.at(s).h, jumped = this.last.distanceTo(eye) > 120, t = still ? 0 : time;
     this.last.copy(eye);
-    let any = false;
-    this.spots.forEach((b, i) => {
-      const wrap = (v: number, by: number) => ((((v - by + WIDE / 2) % WIDE) + WIDE) % WIDE) - WIDE / 2, t = still ? 0 : time;
+    let n = 0;
+    // A tunnel's own walls hide them, all but what's to be seen out of its end
+    if (trip.roofed(s - 6) < 0.98) this.spots.forEach((b, i) => {
+      const wrap = (v: number, by: number) => ((((v - by + WIDE / 2) % WIDE) + WIDE) % WIDE) - WIDE / 2;
       // Never quite a straight line, each in its own time
       const [p, q] = [i * 2.4, 1 + ((i * 0.37) % 1) * 0.6], sway = (k: number, o: number) => Math.sin(t * 0.21 * q * k + p + o) + 0.5 * Math.sin(t * 0.093 * k + p * 1.7 + o * 2);
-      const [x, z] = [wrap(b.x + t * 0.9, eye.x), wrap(b.z + t * 0.4, eye.z)], far = Math.hypot(x, z), ahead = x * Math.sin(h0) - z * Math.cos(h0);
-      const seen = smooth(-far, -WIDE / 2 + 20, -WIDE / 2 + 290);
-      if (jumped || seen < 0.004 || ahead < -30) b.over = trip.much(s + (jumped ? 60 : clamp(ahead, 0, 420)), 'flowers') > 0.3 ? road.y(s + clamp(ahead, 0, 300)) : null;
-      const much = b.over === null ? 0 : seen * inside1;
-      any ||= much > 0;
-      this.put.setXYZW(i, eye.x + x + sway(1, 0) * 5, (b.over ?? 0) + b.up + sway(1.3, 1) * 3.4, eye.z + z + sway(0.8, 2) * 5, b.size);
-      this.way.setXYZ(i, much, Math.cos(t * 0.21 * q + p) * 0.045, Math.cos(t * 0.17 * q + p + 2) * 0.045);
+      const [x, z] = [wrap(b.x + t * 0.9, eye.x), wrap(b.z + t * 0.4, eye.z)], ahead = x * Math.sin(h0) - z * Math.cos(h0);
+      const seen = smooth(-Math.hypot(x, z), -WIDE / 2 + 20, -WIDE / 2 + 220);
+      if (jumped || seen < 0.004 || ahead < -30) b.over = trip.much(s + clamp(ahead, 0, WIDE / 2), 'flowers') > 0.3 ? road.y(s + clamp(ahead, 0, 300)) : null;
+      if (b.over === null || !seen || ahead < -60) return;
+      this.put.setXYZW(n, eye.x + x + sway(1, 0) * 5, b.over + b.up + sway(1.3, 1) * 3.4, eye.z + z + sway(0.8, 2) * 5, b.size);
+      this.way.setXYZ(n, seen, Math.cos(t * 0.21 * q + p) * 0.045, Math.cos(t * 0.17 * q + p + 2) * 0.045);
+      this.cloths.forEach((a, k) => a.setXYZ(n, b.tones[k]!.r, b.tones[k]!.g, b.tones[k]!.b));
+      n++;
     });
-    this.balloons.visible = any;
-    if (any) this.put.needsUpdate = this.way.needsUpdate = true;
+    this.balloons.visible = n > 0;
+    (this.balloons.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+    if (n) {
+      for (const a of [this.put, this.way, ...this.cloths]) a.needsUpdate = true;
+      this.haze.value.copy(air.haze.value);
+    }
 
     const [party, night] = [inside > 0.5 ? 0 : trip.much(s + 160, 'festival'), inside > 0.5 ? 0 : trip.much(s + 60, 'star')];
     const { lights, random } = this;

@@ -78,7 +78,9 @@ export class Pit {
     const top = (s: number, d: number) => {
       if (d < this.right + 1.25) return road.y(s) - 0.05;
       ground.place(s, d, 0, v);
-      return ground.height(s, d, v.x, -v.z) - 0.04;
+      const y = ground.height(s, d, v.x, -v.z) - 0.04;
+      // Where nothing's slid there's no going up the bank, which may be a cutting's
+      return this.slid ? y : Math.min(y, ground.road.y(s) + 0.1);
     };
     // The road, what it was laid on, then earth
     // Each kind starts afresh, so that where they meet is an edge

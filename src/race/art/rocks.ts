@@ -89,6 +89,7 @@ export class Rocks {
     const { fall, high } = TUNING.rocks;
     let [n, k] = [0, 0];
     for (const r of rocks) {
+      if (r.flat) continue;
       if (n >= MANY) break;
       const away = (r.s - s) / baseSpeed(r.s) - more;
       const at = tumble(r, away);

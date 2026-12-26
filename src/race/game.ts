@@ -146,13 +146,14 @@ export type Vehicle = {
 /** Where another road runs alongside on the left, with nothing between. After `close` the car's brought back to its own side. */
 export type Meet = { from: number; to: number; close: number };
 /** Across the road from `from` to `to`.  */
-export type Block = { s: number; from: number; to: number; kind: 'tree' | 'hole' | 'rocks' | 'fallen'; length: number; /** the ramp over it, if it's all the way across */ ramp: Ramp | null; /** where there's a way past */ open: number; beside: boolean };
+export type Block = { /** a landslide, where there's a hill for it: see Road.settle */ slide?: boolean; s: number; from: number; to: number; kind: 'tree' | 'hole' | 'rocks' | 'fallen'; length: number; /** the ramp over it, if it's all the way across */ ramp: Ramp | null; /** where there's a way past */ open: number; beside: boolean };
 /** `s` is its foot. */
 export type Ramp = { s: number; x: number };
 /** A lorry that's a ramp. `s` is where the car's got to when it reaches its foot, which moves. */
 export type Haul = { s: number; x: number; car: Vehicle };
 /** A boulder: `x` is where it is when the car gets there, and `land` where it comes down. */
-export type Rock = { s: number; x: number; land: number; size: number; beside: boolean };
+/** With no hill there for it to come off it's `flat`: nothing falls, and there's a car in its place. */
+export type Rock = { s: number; x: number; land: number; size: number; beside: boolean; flat: boolean };
 export type Corner = { start: number; end: number; /** 1 right, -1 left */ dir: 1 | -1; /** the hill hides what's round it */ blind: boolean };
 /** A stretch without its left (-1) or right (1) lane, closing from `start` and open again a taper after `end`. */
 export type Narrow = { start: number; end: number; side: -1 | 1 };
@@ -269,6 +270,21 @@ export class Road {
 
   /** What the country it's in makes of its ups and downs, once that's known: see Journey. */
   lie: ((s: number, y: number) => number) | null = null;
+
+  /** Whether there's no hill by the road, once that's known: see Journey. */
+  flat: ((s: number) => boolean) | null = null;
+
+  /** Goes over what comes down hills from `from` on, so that it's only where there are any. The rest of the road is as it
+   * was, since the thread that lays the land has to agree on it. */
+  settle(from: number) {
+    const { flat } = this;
+    if (!flat) return;
+    for (const r of this.rocks) if (r.s > from && !r.flat && flat(r.s)) {
+      r.flat = true;
+      this.car(r.s, r.x / LANE, { order: 1, from: r.land === r.x ? null : r.land / LANE });
+    }
+    for (const b of this.blocks) if (b.slide && b.s > from) [b.kind, b.length] = flat(b.s) ? ['fallen', 5] : ['rocks', 8];
+  }
 
   /** How high the road is. */
   y(s: number) {
@@ -435,7 +451,8 @@ export class Road {
           this.way.push({ s: middle, x: -LANE });
         } else if (was === clear) this.facing(middle, clear ? 0 : 1, hard);
       }
-      this.blocks.push({ s, from: M.short - ROAD_HALF, to: ROAD_HALF, kind, length, ramp: null, open: ONCOMING[clear]!, beside: false });
+      this.blocks.push({ s, from: M.short - ROAD_HALF, to: ROAD_HALF, kind, length, ramp: null, open: ONCOMING[clear]!, beside: false, slide: kind === 'rocks' });
+      this.settle(s - 1);
       this.way.push({ s: s - length / 2 - 14, x: ONCOMING[clear]! }, { s: s + length / 2 + 6, x: ONCOMING[clear]! });
       const by = s + (random() - 0.5) * (length + 8);
       this.facing(by, clear ? 0 : 1, hard);
@@ -496,7 +513,8 @@ export class Road {
   private rock(s: number, lane: number) {
     const { random } = this;
     const straight = lane < 0 || random() < T.rocks.straight;
-    this.rocks.push({ s, x: lane * LANE, land: (straight ? lane : lane - 1) * LANE, size: mix(T.rocks.size, random()), beside: false });
+    this.rocks.push({ s, x: lane * LANE, land: (straight ? lane : lane - 1) * LANE, size: mix(T.rocks.size, random()), beside: false, flat: false });
+    this.settle(s - 1);
     return straight;
   }
 
@@ -642,7 +660,7 @@ export class Road {
     const { before, after } = T.coins;
     const from = s - v * (after[0]! + after[1]! * lanes) - 6, to = s + v * (before[0]! + before[1]! * lanes) + 6;
     return this.traffic.some((c) => c.meet > from && c.meet < to && Math.abs(c.lane - x) < 2.4)
-      || this.rocks.some((r) => r.s > from && r.s < to && Math.abs(r.x - x) < 2.6)
+      || this.rocks.some((r) => !r.flat && r.s > from && r.s < to && Math.abs(r.x - x) < 2.6)
       || this.blocks.some((b) => b.s + b.length / 2 > from && b.s - b.length / 2 < to && x > b.from - 1 && x < b.to + 1);
   }
 
@@ -1048,6 +1066,7 @@ export class Game {
     this.road.traffic = this.road.traffic.filter((v) => v.s > this.s - 30);
 
     for (const r of this.road.rocks) {
+      if (r.flat) continue;
       const at = tumble(r, (r.s - this.s) / baseSpeed(r.s));
       // Not there yet, or over it, or under it
       if (!at || Math.abs(at.s - this.s) > r.size * 0.85 + CAR.length / 2 - 0.2 || this.y > at.y + r.size * 1.7 || at.y > this.y + 1.45) {

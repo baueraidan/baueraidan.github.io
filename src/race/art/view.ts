@@ -506,7 +506,7 @@ export class View {
     hemi.groundColor.copy(now.hemi[1]!);
     hemi.intensity = now.hemiI;
     this.scene.environmentIntensity = now.env;
-    air.inside.value = Math.max(trip.span('tunnel', s - 6, 14), ...HALLS.map((k) => trip.span(k, s - 6, 14)));
+    air.inside.value = Math.max(trip.span('tunnel', s - 6, 14), trip.roofed(s - 6));
     // Foam takes on the light
     const { foam } = this.stuff.works;
     (foam as THREE.MeshBasicMaterial).color.setFromVector3(now.water);
@@ -530,7 +530,7 @@ export class View {
     // The corners of the view see furthest round, further still as it tips
     const tall = Math.tan((camera.fov * Math.PI) / 360), level = Math.hypot(e[8]!, e[10]!);
     this.heavens.update(sea, this.renderer.getPixelRatio(), Math.atan2(-e[8]!, e[10]!), Math.atan((Math.hypot(tall * camera.aspect, tall * 0.3)) / Math.max(level - tall * Math.abs(e[9]!), 0.2)) + 0.12);
-    this.vista.update(this.camera.position, road, s, this.time, sea, ahead((s) => trip.much(s, ...ALOFT)), trip.much(s, 'snow') * (1 - air.inside.value));
+    this.vista.update(this.camera.position, road, trip, s, this.time, sea, ahead((s) => trip.much(s, ...ALOFT)), trip.much(s, 'snow') * (1 - air.inside.value));
     this.far.update(this.camera.position, road, trip, s, this.time, air.inside.value, this.still.matches);
 
     // Headlights, and everyone's tail lights
@@ -590,6 +590,7 @@ export class View {
     }
     // Where a boulder's coming down, brighter as it does
     for (const r of road.rocks) {
+      if (r.flat) continue;
       const at = tumble(r, (r.s - s) / baseSpeed(r.s) - this.stopped);
       if (!at || at.s < s - 6 || at.s > s + 300) continue;
       const near = heads * (at.since < 0 ? smooth(at.since, -TUNING.rocks.fall, -0.3) : 1);

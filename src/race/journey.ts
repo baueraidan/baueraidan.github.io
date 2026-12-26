@@ -8,6 +8,10 @@ export type Light = 'day' | 'golden' | 'dusk' | 'night' | 'dawn' | 'bamboo' | 's
 /** Great indoor places, driven right through. */
 export type Hall = 'lava' | 'temple' | 'reef';
 export const HALLS = ['lava', 'temple', 'reef'] as const;
+/** Two of them are underground. The road goes down to them in a cutting, which closes over once it's deep enough: how deep
+ * it goes, over how many metres, and how far in there's a roof. */
+export const DOWN = { deep: 30, way: 170, shut: 104 };
+export const deep = (k: Kind) => k === 'lava' || k === 'reef';
 type Leg = { from: number; region: Region; light: Light };
 export type Kind = 'tunnel' | 'bridge' | 'gallery' | 'fall' | 'train' | Hall;
 /** `from` and `to` are whole stretches for what's driven through. `s` is the middle of a waterfall, or where a railway leaves the road. */
@@ -31,7 +35,7 @@ const HOURS: Place[][] = [
 ];
 const EASE = 7000;
 /** The halls, from where on, and how many stretches long. */
-const INDOORS: Record<Hall, { from: number; long: number[] }> = { temple: { from: 3600, long: [7, 6] }, reef: { from: 7000, long: [11, 9] }, lava: { from: 10500, long: [11, 9] } };
+const INDOORS: Record<Hall, { from: number; long: number[] }> = { temple: { from: 3600, long: [7, 6] }, reef: { from: 7000, long: [14, 12] }, lava: { from: 10500, long: [14, 12] } };
 /** Metres from one of those to the next. */
 const APART = 2600;
 const [NOON, NIGHT] = [0, 3];
@@ -40,6 +44,8 @@ const [LAND, AIR] = [260, 420];
 const SEA = new Set<Region>(['cherry', 'bigsur', 'clouds', 'palm', 'star', 'islands']);
 /** Where there's a sea of cloud below. */
 export const ALOFT = ['clouds', 'star', 'islands'] as const;
+/** Where there's no wall by the road, nor a hill over it. */
+export const BARE = ['village', 'festival', 'torii', 'flowers', 'palm', 'desert', 'star', 'neon', 'islands'] as const;
 /** Down to the beach, or up among the stars: how far, and how much of the usual ups and downs is left. */
 const LIFT: Partial<Record<Region, readonly [up: number, rolls: number]>> = { palm: [-15.2, 0.3], star: [17, 0.7], islands: [9, 0.9], neon: [3, 0.6], desert: [0, 0.7] };
 const CLIMB = 560;
@@ -77,13 +83,26 @@ export class Journey {
     this.luck = seeded(seed ^ 0x2f6e2b1);
     this.hour = this.home ? NOON : Math.floor(this.luck() * HOURS.length);
     road.lie = (s, y) => this.lift(s, y);
+    // From where a boulder breaks loose to where it's met
+    road.flat = (s) => [s - 100, s - 50, s].some((at) => this.much(at, ...BARE) > 0.2);
+    road.settle(0);
   }
 
   /** How high the road is, given how high it would be. */
   private lift(s: number, y: number) {
     const { a, b, t } = this.blend(s, 'region', CLIMB);
     const [p, q] = [LIFT[a] ?? [0, 1], LIFT[b] ?? [0, 1]];
-    return p[0] + (q[0] - p[0]) * t + y * (p[1] + (q[1] - p[1]) * t);
+    return p[0] + (q[0] - p[0]) * t + y * (p[1] + (q[1] - p[1]) * t) - this.dip(s);
+  }
+  /** How far the road's below the land, on its way down to somewhere. */
+  dip(s: number) {
+    for (const m of this.marks) if (deep(m.kind) && s > m.from && s < m.to) return DOWN.deep * smooth(Math.min(s - m.from, m.to - s) / DOWN.way);
+    return 0;
+  }
+  /** Whether it's under a roof in one of the halls, 0 to 1. */
+  roofed(s: number) {
+    const m = this.within(s, ...HALLS);
+    return m && deep(m.kind) ? smooth((Math.min(s - m.from, m.to - s) - DOWN.shut + 30) / 34) : this.span('temple', s, 14);
   }
 
   private leg() {
@@ -123,7 +142,7 @@ export class Journey {
     const hall = this.within(s, ...HALLS);
     const { a, b, t } = this.blend(s, 'light', AIR);
     // It changes once the way in is all there is to see of outside, and back before the way out
-    return hall ? { a, b: hall.kind as Hall, t: smooth(Math.min(s - hall.from - 4, hall.to - 22 - s) / 34) } : { a, b, t };
+    return hall ? { a, b: hall.kind as Hall, t: smooth((Math.min(s - hall.from - 4, hall.to - (hall.kind === 'lava' ? 64 : 22) - s) - (deep(hall.kind) ? DOWN.shut - 44 : 0)) / (deep(hall.kind) ? 56 : 34)) } : { a, b, t };
   }
   /** How much of a region there is at a place, 0 to 1. */
   much(s: number, ...of: Region[]) {

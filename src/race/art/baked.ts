@@ -11,7 +11,7 @@ const HEAD = 'uniform sampler2D grain; uniform float wind;';
 const uniforms = () => ({ grain: { value: grain() }, wind, ...beams });
 
 /** What `kind` of moving or patterned thing a flow is. */
-export const FLOW = { lava: 1, sea: 3, shore: 3.3, star: 4, windows: 5, boards: 6, squares: 7, paper: 8 } as const;
+export const FLOW = { lava: 1, sea: 3, shore: 3.3, star: 4, windows: 5, boards: 6, squares: 7, paper: 8, screen: 9 } as const;
 
 export function bakeds() {
   const solid = share(new THREE.ShaderMaterial({
@@ -42,13 +42,13 @@ export function bakeds() {
           float down=f.w-1.;
           vec2 p=vec2(f.x*.05,f.y*.03), q=vec2(f.x*.019,f.y*.012); vec2 off=(texture2D(grain,q*1.7).rg-.5)*.28;
           float still=texture2D(grain,p+off+vec2(0.,wind*.006)).b, b=texture2D(grain,q+off*.6).g, fine=texture2D(grain,p*2.7+off).r;
-          float run=texture2D(grain,vec2(f.y*.075,f.x*.02+wind*.05)).b*.55+texture2D(grain,vec2(f.y*.17+.4,f.x*.034+wind*.1)).r*.45;
+          float run=texture2D(grain,vec2(f.y*.075,f.x*.02+wind*(.05+.09*down))).b*.55+texture2D(grain,vec2(f.y*.17+.4,f.x*.034+wind*(.1+.16*down))).r*.45;
           float edge=f.z+(texture2D(grain,vec2(f.x*.09,f.y*.09)).r-.5)*.34;
           float on=smoothstep(.36,.6,edge);
           float crust=1.-smoothstep(.0,.2,abs(still-.5)+(b-.42)*.5)+.16*(fine-.5);
           float heat=mix(crust*.92+.1,.36+(run-.3)*1.15,down); heat=mix(heat,max(heat,.62),(1.-smoothstep(.58,.8,edge))*.8);
           vec3 hot=mix(vec3(.13,.012,.02),vec3(.82,.07,.01),smoothstep(.0,.35,heat)); hot=mix(hot,vec3(1.,.33,.02),smoothstep(.3,.62,heat)); hot=mix(hot,vec3(1.,.8,.28),smoothstep(.62,1.02,heat));
-          k=mix(k+vec3(1.,.2,.02)*smoothstep(.02,.42,edge)*.5*(1.-on),hot*1.08,on); lit=on<.5;
+          hot*=mix(1.,.42+.72*abs(dot(normalize(n),normalize(cameraPosition-w))),down); k=mix(k+vec3(1.,.2,.02)*smoothstep(.02,.42,edge)*.5*(1.-on),hot*1.08,on); lit=on<.5;
         } else if(f.w<3.5){
           // Light through the waves, dancing over whatever's under them
           float net=0.; vec2 q=w.xz*.42; for(int i=0;i<3;i++){ float t=wind*.6+float(i)*2.; q+=vec2(sin(q.y*1.3+t),cos(q.x*1.1-t)); net+=1./length(vec2(sin(q.x+t*.3),cos(q.y+t*.2))*5.+.3); }
@@ -91,6 +91,36 @@ export function bakeds() {
           vec2 q=fract(f.xy)-.5, i=floor(f.xy); float r=hash(i), a=atan(q.y,q.x)+r*6., d=length(q); vec3 b=r<.25?vec3(.03,.1,.13):r<.5?vec3(.3,.03,.02):r<.75?vec3(.03,.06,.23):vec3(.04,.17,.08);
           float leaf=smoothstep(.0,.05,.17+.09*cos(a*8.)-d); vec3 bloom=mix(vec3(1.,.66,.7),vec3(1.,.86,.55),hash(i+4.)); b=mix(b,bloom,leaf*.85); b=mix(b,vec3(.85,.45,.1),smoothstep(.02,.0,abs(d-.36)-.012)+smoothstep(.06,.04,d)); b=mix(b,vec3(.32,.03,.015),smoothstep(.44,.45,max(abs(q.x),abs(q.y))));
           k=b*c*(.8+.4*g);
+        } else if(f.w>8.5){
+          // Billboards: across and up from the middle, which picture, and all of them moving a little
+          float art=floor(f.z), id=fract(f.z), t=wind*.6+id*20.; vec2 q=f.xy; vec3 b; float e=max(fwidth(q.x),fwidth(q.y))+.004;
+          if(art<.5){
+            // The mountain at sundown, over the water
+            b=mix(vec3(1.,.5,.22),vec3(.36,.1,.6),smoothstep(-.5,.9,q.y)); b=mix(b,vec3(1.,.93,.55),smoothstep(e,-e,length(q-vec2(.5,.22))-.34));
+            float h=.55-abs(q.x+.2)*.82-.1*smoothstep(.0,.25,abs(q.x+.2)); b=mix(b,q.y>.24+.07*sin(q.x*19.)?vec3(1.,.96,.98):vec3(.2,.13,.5),smoothstep(-e,e,h-q.y));
+            b=mix(b,mix(vec3(.08,.2,.55),vec3(1.,.6,.45),smoothstep(.35,.75,sin(q.y*26.+sin(q.x*5.+t*2.)*1.2+t)*.5+.5)),smoothstep(e,-e,q.y+.42));
+          } else if(art<1.5){
+            // A coin, turning
+            float a=atan(q.y,q.x); b=mix(vec3(.95,.12,.42),vec3(1.,.42,.55),smoothstep(.45,.55,abs(fract(a*1.9099+t*.12)-.5)*2.));
+            vec2 c=vec2(q.x/max(abs(cos(t*1.4)),.12),q.y); float d=length(c), s=atan(c.x,c.y); s=abs(fract(s*.79577+.5)-.5)*2.;
+            b=mix(b,vec3(.92,.5,.05),smoothstep(e,-e,d-.74)); b=mix(b,vec3(1.,.8,.16),smoothstep(e,-e,d-.64)); b=mix(b,vec3(1.,.98,.75),smoothstep(e,-e,d-mix(.46,.2,s)));
+          } else if(art<2.5){
+            // Waves, one row behind another
+            vec2 p=q*vec2(2.2,4.4)+vec2(t*.25,0.); float row=floor(p.y), d=9.; for(int i=0;i<3;i++){ float y=row-float(i)+1.; vec2 c=vec2(fract(p.x+mod(y,2.)*.5)-.5,(p.y-y)*.5); float l=length(c*2.); if(c.y<.52&&l<1.&&d>8.) d=l; }
+            b=d>8.?vec3(.05,.2,.6):mix(vec3(.06,.26,.72),vec3(.85,.97,1.),smoothstep(.35,.65,abs(fract(d*3.)-.5)*2.));
+          } else if(art<3.5){
+            // Music
+            float x=q.x*4.5, c=floor(x), h=.15+.75*abs(sin(t*(1.6+fract(c*.37)*1.7)+c*2.1)*sin(t*.7+c)), y=(q.y+.85)/1.7; float bar=step(.14,fract(x))*step(fract(x),.86)*step(.2,fract(y*12.));
+            b=vec3(.05,.03,.17)+mix(vec3(.1,.9,1.),vec3(1.,.25,.7),y)*bar*(step(floor(y*12.)/12.,h)*1.1+.1)*step(0.,y)*step(y,1.);
+          } else if(art<4.5){
+            // Blossom coming down
+            b=mix(vec3(1.,.55,.72),vec3(1.,.82,.86),q.y*.5+.5); for(int i=0;i<2;i++){ float z=i==0?2.6:1.25; vec2 p=q*z+vec2(sin(t*.4+q.y)*.2+float(i)*.37,t*(i==0?.35:.22)), c=floor(p); p=fract(p)-.5; float a=atan(p.y,p.x)+t*.4+hash(c)*6.; b=mix(b,mix(vec3(1.,.95,.75),i==0?vec3(1.,.9,.94):vec3(.95,.2,.5),smoothstep(.05,.09,length(p))),smoothstep(e*z,-e*z,length(p)-(.26+.09*abs(cos(a*2.5))))); }
+          } else {
+            // A road into the sun
+            float y=q.y+.18; b=mix(vec3(1.,.3,.6),vec3(.14,.05,.42),smoothstep(0.,.95,y)); float d=length(q-vec2(0.,.12)); b=mix(b,mix(vec3(1.,.25,.55),vec3(1.,.9,.35),smoothstep(-.3,.5,q.y)),smoothstep(e,-e,d-.46)*(q.y>.12?1.:step(.35,fract(q.y*13.))));
+            if(y<0.){ float z=.2/(-y+.02); vec2 p=vec2(q.x*z*2.4,z*1.6+t*1.6); vec2 g2=abs(fract(p)-.5)*2.; b=vec3(.1,.03,.3)+vec3(.2,.85,1.)*(smoothstep(.86,1.,g2.x)+smoothstep(.82,1.,g2.y))*smoothstep(.0,-.12,y); }
+          }
+          k=b*(1.08+.06*sin(wind*3.+id*9.))*mix(.82+.36*step(.3,fract(q.y*24.)),1.,smoothstep(.01,.03,e));
         } else {
           // Paper, with the day behind it, in a lattice
           vec2 q=f.xy; vec3 p=mix(vec3(1.,.66,.3),vec3(1.,.88,.6),smoothstep(-.2,1.,f.z))*(.86+.28*h); p*=1.-.25*smoothstep(.56,.74,texture2D(grain,vec2(q.x*.09,q.y*.03)).b);

@@ -54,6 +54,12 @@ const all = Object.fromEntries(Object.entries(MOODS).map(([k, m]) => {
   return [k, one];
 })) as Record<Light, Ready<Mood>>;
 
+/** What the light somewhere makes of something white that faces `n`, for what's lit once and for all. */
+export function daylight(k: Light) {
+  const { sun, sunC, sunI, hemi, hemiI, env } = all[k], out = new THREE.Color();
+  return (n: THREE.Vector3) => out.copy(hemi[1]!).lerp(hemi[0]!, n.y * 0.5 + 0.5).multiplyScalar(hemiI * 0.4 + env * 0.25).add(sunC.clone().multiplyScalar(sunI * 0.32 * Math.max(n.dot(sun), 0)));
+}
+
 /** The light now. */
 export const now = ready(day);
 /** What the shaders share of it. */

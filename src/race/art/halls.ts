@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { ROAD_HALF } from '../game';
-import type { Hall, Mark, Region } from '../journey';
-import { bake, blend, FLOW, flowing, glowing, hue, weave, type Bakeds, type Lamp, type Weave } from './baked';
+import { DOWN, type Hall, type Mark, type Region } from '../journey';
+import { bake, blend, FLOW, glowing, hue, weave, type Bakeds, type Lamp, type Weave } from './baked';
 import type { Ground, Site, Works } from './built';
 import { clamp, fbm, Kit, lerp, noise, seeded, smooth } from './kit';
-import { BUSHES, MAPLES, type Plant } from './plants';
+import { BUSHES, type Plant } from './plants';
 import { cover } from './temples';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** The great indoor places: down a lava tube, through a temple's hall and under the sea. Everything in them holds its
  * own light, so they look the same from outside. All of it stands clear of what a car can jump. */
 export type Extra = { near: Plant[]; far: Plant[]; bush: Plant[] };
-type Build = (m: Mark, g: Ground, site: Site, w: Works, k: Bakeds) => Extra;
+type Build = (m: Mark, g: Ground, site: Site, w: Works, k: Bakeds, day: (n: THREE.Vector3) => THREE.Color) => Extra;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const nothing = (): Extra => ({ near: [], far: [], bush: [] });
 
@@ -44,47 +44,92 @@ export function* every(start: number, gap: number, { from, to }: { from: number;
 /** How far it is to the nearer end. */
 const inward = (m: Mark, s: number) => Math.min(s - m.from, m.to - s);
 
-/** The ground over a hall, down to the land either side of it. */
-function over(m: Mark, g: Ground, site: Site, w: Works, high: (s: number, d: number) => number, half: number, from = site.from, to = site.to) {
-  const c = new THREE.Color(), v = V();
-  const up = (s: number, d: number) => {
-    g.place(s, d, 0, v);
-    const land = g.height(s, d, v.x, -v.z) - g.road.y(s);
-    return lerp(high(s, d), land - 0.4, smooth(Math.abs(d), half, half + 11));
+/** The way down to somewhere underground: an open cutting, whose sides lean in and meet over the road once it's deep
+ * enough. `inside` is what's there if it were closed all along, from one side of the road over to the other. Wherever that's
+ * above the land it stops at a lip, with the land running up to it. */
+function dig<P extends { d: number; y: number }>(m: Mark, g: Ground, site: Site, w: Works, cols: number, first: number, inside: (s: number, j: number) => P) {
+  const mid = cols / 2, v = V(), rows = new Map<number, { points: P[]; open: boolean; left: { d: number; y: number }; right: { d: number; y: number } }>();
+  const level = (s: number, d: number) => { g.place(s, d, 0, v); return g.height(s, d, v.x, -v.z) - g.road.y(s); };
+  // Where it's closed from, at whichever end's near. The gap narrows to nothing by there, as a round arch
+  const ends = new Map<number, number>();
+  const closed = (s: number) => {
+    const out = s - m.from < m.to - s ? 1 : -1;
+    let at = ends.get(out);
+    if (at === undefined) {
+      const e = out > 0 ? m.from : m.to;
+      for (at = 60; at < DOWN.shut + 40; at += 2) {
+        const o = e + out * at;
+        if (Array.from({ length: cols + 1 }, (_, j) => inside(o, j)).every((p) => p.y <= level(o, p.d))) break;
+      }
+      ends.set(out, at);
+    }
+    return at;
   };
-  const n = Math.round((to - from) / 4), across = 22;
-  site.group.add(new THREE.Mesh(weave(g.place.bind(g), {
-    rows: n, cols: across, at: (i, j) => { const [s, d] = [from + i * 4, lerp(-half - 12, half + 12, j / across)]; return [s, d, up(s, d)]; },
-    tone: (s, d, y, n) => { g.place(s, d, y, v); return g.soil(s, v.x, -v.z, 14, Math.sqrt(1 - n.y * n.y) / Math.max(n.y, 0.05), 14, c).clone(); },
-  }), w.solid));
-  // Trees on it, as far back as they show from the road before it
-  const r = seeded(from * 11 + 7), far: Plant[] = [];
-  for (const [e, lean] of [[m.from, 1], [m.to, -1]] as const) for (let i = 0; i < 46; i++) {
-    const s = e + lean * (9 + r() * 32), d = lerp(-half - 9, half + 9, r());
-    if (s < from || s >= to) continue;
-    g.place(s, d, up(s, d) - 0.5, v);
-    far.push({ x: v.x, y: v.y, z: v.z, size: 0.7 + r() * 0.55, turn: r() * 7, tones: MAPLES[0]! });
+  const row = (s: number) => {
+    let had = rows.get(s);
+    if (had) return had;
+    const points = Array.from({ length: cols + 1 }, (_, j) => inside(s, j));
+    const lips = [1, -1].map((side) => {
+      const at = (i: number) => points[side > 0 ? i : cols - i]!;
+      if (inward(m, s) < DOWN.shut + 40) for (let i = first; i <= mid; i++) {
+        const [p, q] = [at(i - 1), at(i)], [a, b] = [p.y - level(s, p.d), q.y - level(s, q.d)];
+        if (b <= 0) continue;
+        const f = clamp(-a / (b - a || 1), 0, 1), d = lerp(p.d, q.d, f), top = at(mid).d;
+        const gap = Math.sqrt(clamp((closed(s) - 2 - inward(m, s)) / 26, 0, 1)), to = lerp(top, d, gap);
+        const lip = { d: to, y: level(s, to) };
+        for (let k = i; k <= mid; k++) if (side > 0 || k < mid) { const o = lerp(d, to, smooth(k, i, Math.max(mid - 1, i + 1))); points[side > 0 ? k : cols - k] = { ...at(k), d: o, y: level(s, o) - 0.25 * (1 - gap) }; }
+        return lip;
+      }
+      return null;
+    });
+    const open = !!(lips[0] || lips[1]), top = points[mid]!.d, over = { d: top, y: level(s, top) };
+    rows.set(s, (had = { points, open, right: lips[0] ?? (open ? points[mid - 1]! : over), left: lips[1] ?? (open ? points[mid + 1]! : over) }));
+    return had;
+  };
+  const near = Math.min(...[site.from, site.to].map((s) => inward(m, s))) < DOWN.shut + 34, more = nothing(), c = new THREE.Color();
+  if (near) {
+    const r = seeded(site.from * 3 + 19), back = site.from === m.from ? 4 : 0, on = site.to === m.to ? 4 : 0;
+    for (const side of [-1, 1]) site.group.add(new THREE.Mesh(weave(g.place.bind(g), {
+      rows: 24 + back + on, cols: 13,
+      at: (i, j) => {
+        const s = site.from + (i - back) * 2, inside1 = s >= m.from && s <= m.to, lip = inside1 ? row(s)[side < 0 ? 'left' : 'right'] : { d: side < 0 ? g.road.edges(s)[0] - 8 : g.road.edges(s)[1] + 8, y: 0 };
+        const t = Math.max(j - 1, 0) / 12, d = lerp(lip.d, side * 48, t ** 1.4) + (j === 1 ? side * 0.25 : 0);
+        // Under the land's own ground where there is some
+        return [s, d, j || !inside1 ? level(s, d) - 0.5 * smooth(t, 0.7, 0.9) - 0.35 * smooth(inward(m, s), DOWN.shut + 16, DOWN.shut + 30) - (inside1 ? 0 : 0.35) + (j === 1 && inside1 ? 0.15 : 0) : lip.y];
+      },
+      tone: (s, d, y, n) => { g.place(s, d, y, v); return g.soil(s, v.x, -v.z, 14, Math.sqrt(1 - n.y * n.y) / Math.max(n.y, 0.05), 6, c).clone(); },
+    }), w.solid));
+    // Growing over its edge, and trees back from it and over the way in
+    const stand = (s: number, d: number, size: number, sink: number) => { g.place(s, d, level(s, d) - sink, v); return { x: v.x, y: v.y, z: v.z, size, turn: r() * 7, tones: BUSHES[0]! }; };
+    for (let s = site.from; s < site.to; s += 0.9) for (const side of [-1, 1]) {
+      const at = row(Math.round((s - site.from) / 2) * 2 + site.from), lip = at[side < 0 ? 'left' : 'right'];
+      if (at.open && r() < 0.62 * smooth(inward(m, s), 0, 12) + 0.4 * smooth(inward(m, s), 70, 90)) more.bush.push(stand(s, lip.d + side * (0.1 + r() ** 2 * 5), 0.45 + r() * 0.75, 0.25));
+      if (inward(m, s) > DOWN.shut - 8 && inward(m, s) < DOWN.shut + 14 && r() < 0.8) more.bush.push(stand(s, side * r() * 16, 0.6 + r() * 0.8, 0.25));
+      if (r() < 0.14) more.far.push(stand(s, lip.d + side * (6 + r() * 22), 0.75 + r() * 0.5, 0.5));
+      if (inward(m, s) > DOWN.shut + 10 && r() < 0.3) more.far.push(stand(s, side * r() * 26, 0.75 + r() * 0.5, 0.5));
+    }
   }
-  return far;
+  return {
+    more, row, level,
+    /** For what's woven of it: not over what's open. */
+    keep: (i: number, j: number) => {
+      const [a, b] = [Math.floor(i), Math.ceil(i)].map((k) => row(clamp(site.from + k * 2, m.from, m.to)));
+      return !(a!.open || b!.open) || Math.floor(j) !== mid;
+    },
+  };
 }
-/** Bushes all round a way in, thickest where it meets the hill. */
-function fringe(g: Ground, at: number, lean: number, ring: (readonly [number, number])[], reach: number, seed: number, many = 64, near = 0.3) {
-  const r = seeded(seed), v = V();
-  return Array.from({ length: many }, (): Plant => {
-    const [d, y] = ring[Math.floor(r() * ring.length)]!, l = Math.hypot(d, y - 2), t = near + (1.05 - near) * r() ** 0.7;
-    g.place(at + lean * (t ** 1.6 * 9 - 0.2), d + (d / l) * reach * t, y + ((y - 2) / l) * reach * t - 0.2, v);
-    return { x: v.x, y: v.y, z: v.z, size: 0.6 + r() * 0.7, turn: r() * 7, tones: BUSHES[0]! };
-  }).filter((_, i) => i >= 0);
-}
+/** How much of the day gets in: all of it in the cutting, and none far past where it closes. */
+const daytime = (m: Mark, s: number) => 1 - smooth(inward(m, s), DOWN.shut - 34, DOWN.shut + 22);
+
 /** Out from a way in, up and back into the hill. `lean` is which way that is along the road. */
-function collar(g: Ground, at: number, lean: number, ring: (readonly [number, number])[], reach: number, tone: Weave['tone'], rough = 2) {
+function collar(g: Ground, at: number, lean: number, ring: (readonly [number, number])[], reach: number, tone: Weave['tone'], rough = 2, top = 1e3) {
   const [cx, cy] = [ring.reduce((sum, p) => sum + p[0], 0) / ring.length, 2];
   return weave(g.place.bind(g), {
     rows: 8, cols: ring.length - 1, to: (s) => g.place(s - lean * 60, 0, 6),
     at: (i, j) => {
       const t = Math.max(i, 0) / 8, [d, y] = ring[j]!, l = Math.hypot(d - cx, y - cy);
       const out = reach * t, n = (fbm(d * 0.16 + i * 0.5, y * 0.16 + at, 3) - 0.5) * rough * smooth(t, 0, 0.25);
-      return [at + lean * (Math.min(i, 0) * 0.5 + t ** 1.6 * 9 + n), d + ((d - cx) / l) * out, Math.max(y + ((y - cy) / l) * out, -2)] as const;
+      return [at + lean * (Math.min(i, 0) * 0.5 + t ** 1.6 * 9 + n), d + ((d - cx) / l) * out, clamp(y + ((y - cy) / l) * out, -2, Math.max(top, y))] as const;
     },
     tone,
   });
@@ -92,14 +137,24 @@ function collar(g: Ground, at: number, lean: number, ring: (readonly [number, nu
 
 // ---- A lava tube
 
+/** Rock in a cutting: the land's own under its edge, in beds, and the hall's further down. */
+const layered = (s: number, d: number, y: number, below: number, rock: THREE.Color, earth: THREE.Color) => earth.clone().multiplyScalar(0.72 + 0.4 * noise(below * 0.9 + fbm(s * 0.05, d * 0.1, 2) * 5, 3)).lerp(rock, smooth(below + (fbm(s * 0.1, y * 0.2, 3) - 0.5) * 9, 5, 19));
+/** Its colour by day, made up for what `dim` will take off it. It's darker further down. */
+function sunlit(m: Mark, s: number, n: THREE.Vector3, below: number, c: THREE.Color, dim: (n: THREE.Vector3) => THREE.Color, day: (n: THREE.Vector3) => THREE.Color) {
+  const much = daytime(m, s);
+  if (!much) return c;
+  const [a, b] = [dim(n), day(n)], deep = lerp(1.05, 0.5, smooth(below, 1, 24));
+  return c.setRGB(c.r * lerp(1, (b.r * deep) / a.r, much), c.g * lerp(1, (b.g * deep) / a.g, much), c.b * lerp(1, (b.b * deep) / a.b, much));
+}
+
 const LOW = -2.7;
 const ROCK = (s: number, a: number) => blend('#4d3b4c', '#a87f74', smooth(fbm(s * 0.07, a, 4), 0.35, 0.7)).multiplyScalar(0.85 + 0.35 * noise(s * 0.5, a * 5));
 /** How wide it is here, against its widest. */
-const tubeAt = (m: Mark, s: number) => lerp(0.4, 1, smooth(inward(m, s), 2, 54));
+const tubeAt = (m: Mark, s: number) => lerp(0.4, 1, smooth(inward(m, s), 8, 150));
 type Stream = { s: number; side: number; top: number; wide: number };
 const streams = (m: Mark) => {
   const r = seeded(m.id * 71 + 5), all: Stream[] = [];
-  for (let s = m.from + 62, i = 0; s < m.to - 58; s += 30 + r() * 16, i++) all.push({ s, side: i % 2 ? -1 : 1, top: 0.75 + r() * 0.55, wide: 2.6 + r() * 1.8 });
+  for (let s = m.from + 134, i = 0; s < m.to - 128; s += 17 + r() * 13, i++) all.push({ s, side: i % 2 ? -1 : 1, top: 1.05 + r() * 0.35, wide: 2.2 + r() ** 2 * 4.2 });
   return all;
 };
 /** The inside of it, from the right edge of the shelf the road's on, over, and back to the left edge. */
@@ -108,7 +163,7 @@ const COLS = (EDGE + FLOOR) * 2 + ROOF;
 const [A0, A1] = [-0.45, Math.PI + 0.45];
 function inTube(m: Mark, g: Ground, falls: Stream[], s: number, j: number) {
   const right = j <= COLS / 2, i = right ? j : COLS - j, side = right ? 1 : -1;
-  const big = tubeAt(m, s), deep = lerp(-0.7, LOW, smooth(inward(m, s), 14, 50));
+  const big = tubeAt(m, s), deep = lerp(-0.7, LOW, smooth(inward(m, s), 112, 150)) * smooth(inward(m, s), 0, 16);
   const n = Math.min(Math.max(i - EDGE, 0) / FLOOR, 1);
   const start = right ? g.road.edges(s)[1] : -g.road.edges(s)[0];
   const lip = start + 2.5 + 1.5 * noise(s * 0.13, side * 9) * big;
@@ -134,21 +189,16 @@ function inTube(m: Mark, g: Ground, falls: Stream[], s: number, j: number) {
     const k = right ? j - EDGE - FLOOR : i - EDGE - FLOOR, a = angle(k);
     [d, y] = wall(a);
     along = 24 + (right ? a - A0 : A1 - a) * 20;
-    // Down off the wall and out into the river, spreading as it goes
+    // The wall glows where lava comes down it
     const up = right ? a - A0 : A1 - a;
-    for (const f of falls) if (f.side === side && Math.abs(s - f.s) < 26) {
-      const wide = f.wide * (1 + 2.4 * smooth(up, 0.5, 0)) * lerp(0.55, 1, smooth(f.top + 0.45 - up, 0, 0.6));
-      lit = Math.max(lit, Math.exp(-(((s - f.s - 1.5 * Math.sin(up * 4 + f.s)) / wide) ** 2)) * 1.05 * smooth(f.top + 0.45 - up, 0, 0.3));
-    }
-    const bulge = lit * 0.06 * smooth(up, 0, 0.3);
-    d = lerp(d, 1.5, bulge);
+    for (const o of falls) if (o.side === side && Math.abs(s - o.s) < 14) lit = Math.max(lit, 0.42 * Math.exp(-(((s - o.s) / (o.wide * 0.9)) ** 2)) * smooth(o.top + 0.25 - up, 0, 0.35));
     // The foot of the wall runs into the river, not down to it at a corner
     const rise = y - deep;
     y = deep + (rise + Math.sqrt(rise * rise + 1.6)) / 2;
     lit = Math.max(lit, 1 - smooth(y - deep, 0.55, 2));
     down = smooth(y - deep, 0.6, 2.6);
   }
-  const cool = smooth(inward(m, s), 16, 46);
+  const cool = smooth(inward(m, s), 104, 146);
   return { d, y, lit: lit * cool, down, along: along * side };
 }
 /** How high the roof is over a place. */
@@ -160,15 +210,15 @@ const roofOf = (m: Mark, g: Ground, falls: Stream[], s: number, d: number) => {
   }
   return best;
 };
-const lava: Build = (m, g, site, w, k) => {
+const lava: Build = (m, g, site, w, k, day) => {
   const { from, to, group, glow } = site, falls = streams(m), at = setter(g);
   const lamps: Lamp[] = [];
   for (let s = Math.floor((from - 40) / 15) * 15; s < to + 40; s += 15) {
-    const on = smooth(inward(m, s), 20, 50);
+    const on = smooth(inward(m, s), 108, 150);
     if (on) lamps.push({ p: g.place(s, 17 + 3 * Math.sin(s), -0.6), c: hue('#ff6a1c').multiplyScalar(1.7 * on), r: 7 }, { p: g.place(s + 7, -17, -0.6), c: hue('#ff5a14').multiplyScalar(1.5 * on), r: 6.5 });
   }
   for (const f of falls) if (f.s > from - 40 && f.s < to + 40) lamps.push({ p: g.place(f.s, f.side * 15, 6), c: hue('#ff9040').multiplyScalar(2.4), r: 9.5 });
-  for (const [e, o] of [[m.from, 6], [m.to, -6]] as const) if (e > from - 60 && e < to + 60) lamps.push({ p: g.place(e + o, 0, 6), c: hue('#ffd8b0').multiplyScalar(1.3), r: 11 });
+  for (const [e, o] of [[m.from, DOWN.shut], [m.to, -DOWN.shut]] as const) if (e + o > from - 60 && e + o < to + 60) lamps.push({ p: g.place(e + o, 0, 6), c: hue('#ffd8b0').multiplyScalar(0.7), r: 11 });
   const dim = (n: THREE.Vector3) => blend('#4a3a72', '#8a78c4', n.y * 0.5 + 0.5).multiplyScalar(0.95);
   const cache = new Map<string, ReturnType<typeof inTube>>();
   const point = (i: number, j: number) => {
@@ -177,80 +227,135 @@ const lava: Build = (m, g, site, w, k) => {
     if (!p) cache.set(key, (p = inTube(m, g, falls, clamp(from + i * 2, m.from, m.to), j)));
     return p;
   };
-  group.add(new THREE.Mesh(bake(weave(g.place.bind(g), {
-    rows: 24, cols: COLS, to: (s) => g.place(s, 1, 6),
-    at: (i, j) => { const p = point(i, j); return [from + i * 2, p.d, p.y]; },
-    tone: (s, _d, _y, _n, _i, j) => ROCK(s, j * 0.21), flow: (s, _d, _y, i, j) => { const p = point(i, j); return [p.along, s, p.lit, FLOW.lava + p.down]; },
-  }), lamps, dim, 0.3), k.flow));
+  const cut = dig(m, g, site, w, COLS, 2, (s, j) => point((s - from) / 2, j)), earth = new THREE.Color(), v0 = V();
+  const inside = (rows: number, first: number, keep?: Weave['keep']) => weave(g.place.bind(g), {
+    rows, cols: COLS, to: (s) => g.place(s, 1, 6), keep,
+    at: (i, j) => { const s = clamp(from + (i + first) * 2, m.from, m.to), p = cut.row(s).points[j]!; return [s, p.d, p.y]; },
+    tone: (s, d, y, n, _i, j) => sunlit(m, s, n, cut.level(s, d) - y, layered(s, d, y, cut.level(s, d) - y, ROCK(s, j * 0.21), (g.place(s, d, y, v0), g.soil(s, v0.x, -v0.z, 14, 20, 6, earth))), dim, day), flow: (s, _d, _y, i, j) => { const p = point(i + first, j); return [p.along, s, p.lit, FLOW.lava + p.down]; },
+  });
+  group.add(new THREE.Mesh(bake(inside(24, 0, cut.keep), lamps, dim, 0.3), k.flow));
+  // The same again, and on past either end, for what hangs from it to be cut from
+  const PAST = 3, ROWS = 24 + PAST * 2, roof = inside(ROWS, -PAST), bare = (roof.attributes.color!.array as Float32Array).slice();
+  bake(roof, lamps, dim, 0.3);
 
-  // Teeth that have run down out of the roof: each spreads into it at the root, and takes its colour
-  const teeth = new Kit(), stones = new Kit(), roots: [number, number][] = [], r = seeded(from * 3 + 1);
-  let corners = 0;
-  const tooth = (s: number, d: number, long: number, thick: number, both = 0) => {
-    const top = roofOf(m, g, falls, s, d), tall = both || long;
-    const shape = shaped(new THREE.CylinderGeometry(1, 1, 1, 10, both ? 12 : 9, true), (v) => {
-      const t = 0.5 - v.y, a = Math.atan2(v.x, v.z);
-      // From wide at the root to a point, or to a foot as wide
-      const wide = both ? 0.75 + 2 * Math.exp(-t * 9) + 1.7 * Math.exp(-(1 - t) * 8) : 0.92 * (1 - t) ** 1.25 + 2.3 * Math.exp(-t * 11) + 0.02;
-      const q = thick * wide * (1 + 0.45 * (noise(t * tall * 0.8 + s, a * 1.3 + 4) - 0.5) + 0.12 * Math.sin(a * 5 + t * 6));
-      v.set(Math.sin(a) * q + Math.sin(t * 3 + s) * 0.25, 1.1 - t * (tall + 1.1), Math.cos(a) * q);
+  // Teeth that have run down out of the roof. Each starts as a wide patch of the roof itself, of its shape, colour and
+  // light, which sags and draws in to a point, so there's no telling where one starts
+  const teeth: THREE.BufferGeometry[] = [], stones = new Kit(), r = seeded(from * 3 + 1);
+  /** A place on the roof, between its corners: `size` numbers of whatever's kept for each. */
+  const on = (list: ArrayLike<number>, size: number, i: number, j: number) => {
+    const [x, y] = [clamp(i + PAST, 0, ROWS - 0.001), clamp(j, 0, COLS - 0.001)], [a, b] = [Math.floor(x), Math.floor(y)], wide = COLS + 1;
+    return Array.from({ length: size }, (_, q) => { const n = (u: number, v: number) => list[((a + u) * wide + b + v) * size + q]!; return lerp(lerp(n(0, 0), n(0, 1), y - b), lerp(n(1, 0), n(1, 1), y - b), x - a); });
+  };
+  /** Which column of it is over a place. */
+  const over = (s: number, d: number) => {
+    const i = clamp(Math.round((s - from) / 2), 0, 24);
+    for (let j = EDGE + FLOOR; j < COLS - EDGE - FLOOR; j++) {
+      const [a, b] = [point(i, j), point(i, j + 1)];
+      if (a.y > 5 && (a.d - d) * (b.d - d) <= 0) return j + (a.d - d) / (a.d - b.d || 1);
+    }
+    return COLS / 2;
+  };
+  const skin = roof.attributes as Record<string, THREE.BufferAttribute>;
+  const tooth = (s: number, j0: number, long: number, thick: number, both = false) => {
+    const AROUND = thick > 0.6 ? 12 : 9, rows = both ? 14 : thick > 0.6 ? 10 : 7, i0 = (s - from) / 2, g1 = new THREE.BufferGeometry();
+    const step = Math.max(V(...on(skin.position!.array, 3, i0, j0 + 0.5) as [number, number, number]).distanceTo(V(...on(skin.position!.array, 3, i0, j0 - 0.5) as [number, number, number])), 0.4);
+    const pos: number[] = [], index: number[] = [], roots: { i: number; j: number; drop: number }[] = [];
+    for (let k = 0; k <= rows; k++) {
+      const t = (k / rows) ** (both ? 1.35 : 1.8), drop = t * long;
+      const wide = thick * ((both ? 0.8 : 1.05 * (1 - t) ** 0.85) + 1.5 * Math.exp(-drop / (thick * 0.7)) + 1.6 * Math.exp(-drop / (thick * 2.6)) * (1 - t) + (both ? 1.5 * Math.exp(-(long - drop) / (thick * 0.9)) : 0));
+      for (let q = 0; q < AROUND; q++) {
+        const a = (q / AROUND) * Math.PI * 2, rough = smooth(drop, 0, thick * 2);
+        const wave = 1 + 0.28 * (noise(Math.cos(a) * 1.3 + s, Math.sin(a) * 1.3 + j0) - 0.5) + rough * (0.4 * (noise(drop * 0.7 + s, Math.abs(a - Math.PI) * 1.2 + 4) - 0.5) + 0.07 * Math.sin(a * 5 + s));
+        const out = wide * wave, i = i0 + (Math.cos(a) * out) / 2, j = j0 + (Math.sin(a) * out) / step;
+        const [x, y, z] = on(skin.position!.array, 3, i, j) as [number, number, number];
+        const lean = Math.sin(t * 2.6 + s) * 0.22 * rough;
+        // Its rim's just behind the roof
+        pos.push(x + lean, y - drop + 0.07 * (1 - smooth(k, 0, 1)), z + lean * 0.6);
+        roots.push({ i, j, drop });
+        if (k) { const [e, f] = [(k - 1) * AROUND, (q + 1) % AROUND]; index.push(e + q, e + f, k * AROUND + q, e + f, k * AROUND + f, k * AROUND + q); }
+      }
+    }
+    g1.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setIndex(index);
+    g1.computeVertexNormals();
+    const n = g1.attributes.normal!, v = V(), c = new Float32Array(roots.length * 3), flow = new Float32Array(roots.length * 4), own = thick * 1.5;
+    // Whichever way round it came out, it faces away from its middle
+    let facing = 0;
+    for (let q = 0; q < AROUND; q++) { const k = Math.floor(rows / 2) * AROUND + q, o = Math.floor(rows / 2) * AROUND + ((q + (AROUND >> 1)) % AROUND); facing += (pos[k * 3]! - pos[o * 3]!) * n.getX(k) + (pos[k * 3 + 2]! - pos[o * 3 + 2]!) * n.getZ(k); }
+    roots.forEach(({ i, j, drop }, q) => {
+      const [x, y, z] = on(skin.normal!.array, 3, i, j) as [number, number, number], mine = smooth(drop, 0, own);
+      v.fromBufferAttribute(n, q).multiplyScalar(facing < 0 ? -1 : 1).multiplyScalar(mine).add(V(x, y, z).multiplyScalar(1 - mine)).normalize();
+      n.setXYZ(q, v.x, v.y, v.z);
+      const tone = new THREE.Color().fromArray(on(bare, 3, i, j));
+      if (both) tone.lerp(ROCK(s, drop * 0.2), smooth(drop, 3, 11));
+      tone.toArray(c, q * 3);
+      const [along, by, lit, kind] = on(skin.flow!.array, 4, i, j) as [number, number, number, number];
+      flow.set([along + drop * Math.sign(along), by, lit * (1 - mine), kind], q * 4);
     });
-    teeth.add(shape, (x, y, z) => ROCK(s + z, 5 + d * 0.16 + x * 0.16 + y * 0.12), at(s, d, top));
-    corners += shape.index!.count;
-    roots.push([corners, g.road.y(s) + top]);
-    return top;
+    g1.setAttribute('color', new THREE.BufferAttribute(c, 3)).setAttribute('flow', new THREE.BufferAttribute(flow, 4));
+    bake(g1, lamps, dim, 0.3);
+    // The roof's own light at the root, and still something of it at the point
+    roots.forEach(({ i, j, drop }, q) => {
+      const light = on(skin.color!.array, 3, i, j), much = smooth(drop, thick * 0.3, thick * 5 + 1) * (both ? 0.9 : 0.5), low = both ? 1 : lerp(1, 0.86, smooth(drop / long, 0.3, 1));
+      for (let e = 0; e < 3; e++) c[q * 3 + e] = lerp(light[e]!, c[q * 3 + e]!, much) * low;
+    });
+    teeth.push(g1);
   };
   for (let s = from + 1; s < to; s += 5) {
-    if (inward(m, s) < 26) continue;
+    if (inward(m, s) < DOWN.shut + 18) continue;
     const d = lerp(-19, 21, r()), top = roofOf(m, g, falls, s, d), room = Math.abs(d) < 9 ? top - 13.4 : top - 6;
     if (room < 1.4) continue;
-    const long = Math.min(1.6 + r() * 5.5, room), thick = 0.35 + long * 0.13;
-    tooth(s, d, long, thick);
+    const long = Math.min(1.6 + r() * 5.5, room), thick = 0.4 + long * 0.13;
+    tooth(s, over(s, d), long, thick);
     for (let i = 0; i < 3; i++) if (r() < 0.75) {
       const [o, e] = [d + (r() - 0.5) * 4.5, s + (r() - 0.5) * 3.5];
       const high = roofOf(m, g, falls, e, o) - (Math.abs(o) < 9 ? 13.4 : 6);
-      if (high > 1) tooth(e, o, Math.min(long * (0.25 + r() * 0.35), high), thick * (0.35 + r() * 0.2));
+      if (high > 1) tooth(e, over(e, o), Math.min(long * (0.25 + r() * 0.35), high), thick * (0.4 + r() * 0.2));
     }
   }
-  for (const [s, i] of every(m.from + 78, 39, site)) if (inward(m, s) > 55) {
+  for (const [s, i] of every(m.from + 160, 39, site)) if (inward(m, s) > 150) {
     const d = i % 2 ? 14.5 : -14, top = roofOf(m, g, falls, s, d);
-    tooth(s, d, 1, 1.15, top - LOW + 0.4);
+    tooth(s, over(s, d), top - LOW + 0.4, 1.15, true);
     glow.disc(g.place(s, d, LOW + 0.7), 9, '#ff6a1c', 0.45);
   }
   for (let s = from + 1; s < to; s += 2.3) for (const side of [-1, 1]) if (r() < 0.7) {
     const d = side < 0 ? g.road.edges(s)[0] - 1.5 - r() * 0.7 : g.road.edges(s)[1] + 1.5 + r() * 0.7;
     stones.add(stone(0.32 + r() ** 2 * 0.6, s + side, 0.5, 1), '#86696e', at(s, d, 0.12, r() * 6));
   }
-  if (stones.any) group.add(new THREE.Mesh(bake(stones.merge(), lamps, dim, 0.35), k.solid));
-  if (teeth.any) {
-    // They face the way the roof does where they leave it, so there's no telling where one starts
-    const all = teeth.merge(), n = all.attributes.normal!, p = all.attributes.position!, v = V();
-    for (let i = 0, k = 0; i < n.count; i++) {
-      while (i >= roots[k]![0]) k++;
-      const [, y] = roots[k]!;
-      v.fromBufferAttribute(n, i).lerp(V(0, -1, 0), smooth(p.getY(i) - y, -2.4, -0.1) * 0.95).normalize();
-      n.setXYZ(i, v.x, v.y, v.z);
-    }
-    group.add(new THREE.Mesh(flowing(bake(all, lamps, dim, 0.3), (i) => [p.getX(i) + p.getY(i), p.getZ(i), 0, FLOW.lava]), k.flow));
-  }
+  // Lava coming down the walls in thick ropes, out of a cleft and into the river
+  const ropes: THREE.BufferGeometry[] = [];
   for (const f of falls) if (f.s >= from && f.s < to) {
+    const wall = Array.from({ length: ROOF / 2 }, (_, i) => { const p = inTube(m, g, falls, f.s, f.side > 0 ? EDGE + FLOOR + i : COLS - EDGE - FLOOR - i); return [p.d, p.y] as const; });
+    const top = Math.min(Math.round((f.top / (A1 - A0)) * ROOF) + 3, wall.length - 1), n = 26, across = 14;
+    const cleft = wall[top]!, foot = wall[0]![0] - f.side * 1.5;
+    const path = (t: number) => {
+      // Down the wall, but where that leans out over the river it hangs clear
+      const q = top * (1 - t), i = Math.min(Math.floor(q), wall.length - 2), [a, b] = [wall[i]!, wall[i + 1]!];
+      const [wd, wy] = [lerp(a[0], b[0], q - i), lerp(a[1], b[1], q - i)];
+      return [lerp(wd, lerp(cleft[0], foot, smooth(t, 0.5, 1)), 0.45 * smooth(t, 0, 0.35)), lerp(wy, LOW - 0.1, smooth(t, 0.88, 1))] as const;
+    };
+    const spot = (i: number, j: number) => {
+      const t = clamp(i / n, 0, 1), u = (j / across) * 2 - 1, [d, y] = path(t);
+      const wide = f.wide * lerp(0.55, 1, smooth(t, 0, 0.22)) * (1 + 0.8 * smooth(t, 0.8, 1)) * (0.86 + 0.28 * noise(t * 5 + f.s, 2));
+      // Several run together, each round
+      const rope = Math.abs(Math.sin((u * 1.5 + 0.14 * Math.sin(t * 2.6 + f.s)) * Math.PI)), thick = Math.sqrt(Math.max(1 - u * u, 0)) * (0.75 + 0.8 * rope) * (0.5 + f.wide * 0.2) * smooth(t, -0.06, 0.12);
+      return [f.s + u * wide + 0.6 * Math.sin(t * 1.8 + f.s), d - f.side * (thick * lerp(1, 0.5, smooth(t, 0.85, 1)) - 0.5), y + thick * 0.55 * smooth(t, 0.8, 1)] as const;
+    };
+    ropes.push(weave(g.place.bind(g), {
+      rows: n, cols: across, to: (s) => g.place(s, 0, 7), at: spot, tone: () => hue('#6a3a30'),
+      flow: (_s, _d, y, _i, j) => { const u = Math.abs((j / across) * 2 - 1); return [y * 1.0 + 40, f.s + (j / across) * f.wide * 2.6, lerp(1.08, 0.5, u ** 4), FLOW.lava + 1]; },
+    }));
+    // The roof hangs down over where it comes out
+    for (let q = 0; q < 5; q++) { const j = EDGE + FLOOR + top + 0.6 + r() * 0.7, u = q / 4 - 0.5; tooth(clamp(f.s + u * f.wide * 1.9, from, to), f.side > 0 ? j : COLS - j, 1.3 + r() * 1.5 - Math.abs(u), 0.6 + r() * 0.35); }
+    for (let q = 0; q < 10; q++) glow.disc(g.place(f.s + (r() - 0.5) * f.wide * 3, foot + (r() - 0.5) * 4, LOW + r() * 4), 0.14 + r() * 0.3, '#ffc860', 1.4);
     glow.disc(g.place(f.s, f.side * 18, LOW + 1.5), 26, '#ff7a28', 0.42);
     glow.disc(g.place(f.s, f.side * 19, 7), 20, '#ff8a30', 0.24);
   }
   // Sparks on the hot air
-  for (let i = 0; i < 46; i++) { const s = from + r() * (to - from); if (inward(m, s) > 40) glow.disc(g.place(s, lerp(-20, 21, r()), -1 + r() * 15), 0.16 + r() * 0.3, r() < 0.4 ? '#ffd27a' : '#ff8a30', 1.5); }
-  // The hill over it, and where it opens
-  const ends = [m.from, m.to].filter((e) => e >= from && e <= to);
-  const more = nothing();
-  more.far = over(m, g, site, w, (s, d) => 23.5 + fbm(s * 0.05, d * 0.05, 3) * 7, 27, ends.includes(m.from) && from === m.from ? from + 6 : from, to === m.to ? to - 6 : to);
-  for (const e of ends) {
-    const ring = Array.from({ length: ROOF + 1 }, (_, i) => inTube(m, g, falls, clamp(e, m.from, m.to), EDGE + FLOOR + i)).map((p) => [p.d, p.y] as const);
-    const c = new THREE.Color(), v = V();
-    const shape = collar(g, e, e === m.from ? 1 : -1, ring, 17, (s, d, y, n) => { g.place(s, d, y, v); return g.soil(s, v.x, -v.z, 14, Math.sqrt(1 - n.y * n.y) / Math.max(n.y, 0.05), 6, c).clone().lerp(ROCK(s, y * 0.3).multiplyScalar(1.3), 0.35); }, 3);
-    group.add(new THREE.Mesh(shape, w.solid));
-    more.bush.push(...fringe(g, e, e === m.from ? 1 : -1, ring.filter(([, y]) => y > 3), 17, e));
-  }
-  return more;
+  for (let i = 0; i < 46; i++) { const s = from + r() * (to - from); if (inward(m, s) > 130) glow.disc(g.place(s, lerp(-20, 21, r()), -1 + r() * 15), 0.16 + r() * 0.3, r() < 0.4 ? '#ffd27a' : '#ff8a30', 1.5); }
+  for (const one of ropes) group.add(new THREE.Mesh(bake(one, [], hue('#ffffff')), k.flow));
+  for (const one of teeth) group.add(new THREE.Mesh(one, k.flow));
+  if (stones.any) group.add(new THREE.Mesh(bake(stones.merge(), lamps, dim, 0.35), k.solid));
+  return cut.more;
 };
 
 // ---- A temple's hall
@@ -370,8 +475,8 @@ export function colorsOf(g: THREE.BufferGeometry) {
 const [TUBE, UP, LEAN] = [11, 2.8, 0.13];
 const arc = (n: number, big = TUBE) => Array.from({ length: n + 1 }, (_, i) => { const a = lerp(-LEAN * Math.PI, (1 + LEAN) * Math.PI, i / n); return [Math.cos(a) * big, UP + Math.sin(a) * big * 1.06] as const; });
 /** How far in the water starts. */
-const THROAT = 42;
-const bed = (s: number, d: number) => -3.4 + 2.4 * (fbm(s * 0.05 + 3, d * 0.05, 3) - 0.5) + smooth(Math.abs(d), 14, 60) * 19 * smooth(fbm(s * 0.02 + 9, d * 0.02, 4), 0.28, 0.72) + smooth(Math.abs(d), 46, 66) * 14;
+const THROAT = 144;
+const bed = (s: number, d: number) => -3.4 + 2.4 * (fbm(s * 0.05 + 3, d * 0.05, 3) - 0.5) + smooth(Math.abs(d), 14, 60) * 17 * smooth(fbm(s * 0.02 + 9, d * 0.02, 4), 0.28, 0.72) + smooth(Math.abs(d), 46, 66) * 8;
 const CORAL = ['#ff6a7a', '#ff9a4a', '#ffd05a', '#c46aff', '#ff7ac8', '#5ae0c0', '#7a8aff'];
 const water = (n: THREE.Vector3) => blend('#5a9ad4', '#d8fbf4', clamp(n.y * 0.55 + 0.45, 0, 1) ** 1.5);
 
@@ -431,60 +536,69 @@ function whale() {
   return (great = bodied(kit.merge(), LONG / 2, LONG / 2 + 1.5, 2.1, 1));
 }
 
-const reef: Build = (m, g, site, w, k) => {
+/** The cave down to it, wide at first and closing to the glass, one side of the road over to the other. */
+const [KERB, VAULT] = [4, 40];
+function cave(m: Mark, g: Ground, s: number, j: number) {
+  const i = inward(m, s), n = VAULT + KERB * 2, big = lerp(lerp(9.6, 16.5, smooth(i, 0, 84)), TUBE + 0.5, smooth(i, 104, THROAT));
+  const rough = 1 - smooth(i, 118, THROAT), k = clamp(j - KERB, 0, VAULT), [ax, ay] = arc(VAULT, 1)[k]!;
+  const r = big * (1 + rough * smooth(i, 0, 30) * (0.34 * (fbm(s * 0.045 + 7, k * 0.13, 4) - 0.5) + 0.06 * (noise(s * 0.3, k * 0.6) - 0.5))), [d, y] = [ax * r, UP + (ay - UP) * r];
+  if (j >= KERB && j <= n - KERB) return { d, y };
+  const side = j < KERB ? 1 : -1, t = (side > 0 ? j : n - j) / KERB, start = side > 0 ? g.road.edges(s)[1] : g.road.edges(s)[0];
+  return { d: lerp(start + side * 0.8, d, t), y: lerp(-0.12, y, t ** 2) + 0.3 * noise(s * 0.4, side * t * 3) * t };
+}
+const reef: Build = (m, g, site, w, k, day) => {
   const { from, to, group, glow } = site, at = setter(g), r = seeded(from * 7 + 3);
-  const [first, last] = [from === m.from, to === m.to];
-  const [a, b] = [first ? from + THROAT : from, last ? to - THROAT : to];
+  const [a, b] = [Math.max(from, m.from + THROAT), Math.min(to, m.to - THROAT)];
   const put = (shape: THREE.BufferGeometry, material: THREE.Material) => group.add(new THREE.Mesh(shape, material));
-  const more = nothing();
+  let more = nothing();
+  const above = V();
   // Kerbs with a line of light
   const pale = hue('#cfeaf0');
   for (const side of [-1, 1]) {
     const edge = (s: number) => (side < 0 ? -g.road.edges(s)[0] : g.road.edges(s)[1]);
     const line = [[0.75, 0], [0.95, 0.5], [1.5, 0.56], [2.6, 0.3], [TUBE - ROAD_HALF - 0.6, 0.1]] as const;
     // They come up out of the sand, and their light with them
-    const rise = (s: number) => smooth(inward(m, s), 4, 30), sand = (s: number, d: number) => blend('#c08a58', '#8a6a5a', noise(s * 0.4, d)).lerp(pale, smooth(inward(m, s), 2, 26));
-    put(bake(weave(g.place.bind(g), { rows: 24, cols: 4, to: (s) => g.place(s, 0, 5), at: (i, j) => { const s = from + i * 2; return [s, side * (edge(s) + line[j]![0]), line[j]![1] * lerp(0.14, 1, rise(s))]; }, tone: (s, d) => sand(s, d) }), [], (n) => blend('#4c8cb0', '#c8f4ff', n.y * 0.6 + 0.4)), k.solid);
+    const rise = (s: number) => smooth(inward(m, s), 104, 140), sand = (s: number, d: number) => blend('#c08a58', '#8a6a5a', noise(s * 0.4, d)).lerp(pale, smooth(inward(m, s), 100, 136));
+    put(bake(weave(g.place.bind(g), { rows: 24, cols: 4, to: (s) => g.place(s, 0, 5), at: (i, j) => { const s = from + i * 2; return [s, side * (edge(s) + line[j]![0]), line[j]![1] * rise(s) - 0.7 * (1 - rise(s))]; }, tone: (s, d) => sand(s, d) }), [], (n) => blend('#4c8cb0', '#c8f4ff', n.y * 0.6 + 0.4)), k.solid);
     put(glowing(weave(g.place.bind(g), { rows: 24, cols: 1, to: (s) => g.place(s, 0, 5), at: (i, j) => { const s = from + i * 2; return [s, side * (edge(s) + 0.84 + j * 0.05), (0.26 + j * 0.14) * rise(s) - 0.1 * (1 - rise(s))]; }, tone: (s) => hue('#8ffff0').multiplyScalar(rise(s)) }), 1.2), k.solid);
   }
   const hoops = new Kit();
   const hoop = (s: number, big: number, thick: number, color: string, into = hoops) => into.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc(26, big).map(([d, y]) => g.place(s, d, y))), 34, thick, 5), color);
-  // The way in and the way out: the hill's own rock, wetter and bluer the nearer the water, with its light on the walls
-  for (const [on, s0, s1, out] of [[first, from, a, 1], [last, b, to, -1]] as const) {
-    if (!on) continue;
-    const rows = Math.round((s1 - s0) / 1.5), step = (s1 - s0) / rows, mouth = V(), earth = new THREE.Color();
-    const deep = (s: number) => clamp((out > 0 ? s - s0 : s1 - s) / (s1 - s0), 0, 1);
+  if (a >= b || a > from || b < to) {
+    // The way down and the way up: rock, wetter and bluer the nearer the water, with its light on the walls. It ends
+    // raggedly, with the sea behind it.
+    const N = VAULT + KERB * 2, cut = dig(m, g, site, w, N, 2, (s, j) => cave(m, g, s, j)), earth = new THREE.Color(), v = V(), dim = (n: THREE.Vector3) => blend('#2c4a70', '#6a9cc0', n.y * 0.5 + 0.5);
+    more = cut.more;
+    const end = to - m.from === THROAT ? 1 : m.to - from === THROAT ? -1 : 0, lamps: Lamp[] = [];
+    for (const [e, o] of [[m.from, 1], [m.to, -1]] as const) for (const [q, c, r1] of [[DOWN.shut, '#ffe4c4', 12], [THROAT + 4, '#50d0ff', 17], [THROAT - 18, '#38a8f0', 12]] as const) if (Math.abs(e + o * q - (from + to) / 2) < 90) lamps.push({ p: g.place(e + o * q, 0, 7), c: hue(c).multiplyScalar(q === DOWN.shut ? 0.5 : 1.3), r: r1 });
     put(bake(weave(g.place.bind(g), {
-      rows, cols: 40, to: (s) => g.place(s, 0, 4),
-      // Rough where it opens, and worn smooth by the time it meets the glass
-      at: (i, j) => { const s = s0 + i * step, u = deep(s), [d, y] = arc(40, 1)[j]!, big = TUBE + 0.05 + (1 - smooth(u, 0.35, 0.95)) * (0.2 + 1.5 * fbm(s * 0.16 + 5, j * 0.24, 3)) * smooth(u, -0.12, 0.12); return [s, d * big, UP + (y - UP) * big]; },
-      tone: (s, d, y) => {
-        g.place(s, d, y, mouth);
-        g.soil(s, mouth.x, -mouth.z, 14, 20, 6, earth).lerp(hue('#7a4a3c'), 0.35);
-        const u = deep(s) + (fbm(s * 0.13, d * 0.2 + y * 0.2, 3) - 0.5) * 0.35;
-        return earth.clone().lerp(blend('#4a7484', '#88a0a0', noise(d * 0.4 + s * 0.2, y * 0.5)), smooth(u, 0.02, 0.5)).lerp(blend('#9cc4d0', '#c8e4ea', noise(s * 0.3, y * 0.3)), smooth(u, 0.5, 0.95)).multiplyScalar(0.82 + 0.36 * fbm(s * 0.3, (d + y) * 0.35, 3));
+      rows: 24, cols: N, to: (s) => g.place(s, 0, 4), keep: cut.keep,
+      at: (i, j) => {
+        const s = from + i * 2, p = cut.row(clamp(s, m.from, m.to)).points[j]!, t = end > 0 ? i / 24 : end < 0 ? 1 - i / 24 : 0;
+        return [clamp(s, m.from, m.to) + end * smooth(t, 0.55, 1) * 15 * fbm(j * 0.2 + m.id, 4, 2), p.d, p.y];
       },
-      flow: (s) => [0, 0, 1.2 * smooth(deep(s), 0.05, 0.8), FLOW.sea],
-    }), [{ p: g.place(out > 0 ? s0 : s1, 0, 5), c: hue('#ffe4c4').multiplyScalar(1.1), r: 13 }, { p: g.place(out > 0 ? s1 : s0, 0, 7), c: hue('#50d0ff').multiplyScalar(1.25), r: 15 }], hue('#5a7c9c'), 0.4), k.flow);
-    const lights = new Kit();
-    for (let q = 0; q < 4; q++) { const s = out > 0 ? s1 - 4 - q * 8 : s0 + 4 + q * 8, dim = [1, 0.75, 0.45, 0.2][q]!; hoop(s, TUBE - 0.14, 0.13, `#${hue('#a8fff4').multiplyScalar(dim).getHexString()}`, lights); for (const [d, y] of arc(8)) glow.disc(g.place(s, d * 0.97, y), 4.5, '#50e0ff', 0.2 * dim); }
-    put(glowing(lights.merge(), 1.25), k.solid);
-    // Boulders come down either side of it
-    const heap = new Kit();
-    for (let q = 0; q < 34; q++) {
-      const side = q % 2 ? 1 : -1, big = 0.5 + r() ** 1.7 * 2.3, d = side * (TUBE - 1 + big + r() * 6), s = (out > 0 ? s0 : s1) - out * (r() * 11 - big * 0.4);
-      heap.add(stone(big, q + 11, 0.4, 2), (_x, y) => blend('#8a5a44', '#c89a70', smooth(y / big, -0.6, 0.9)), at(s, d, Math.min(g.height(s, d, g.place(s, d, 0, mouth).x, -mouth.z) - g.road.y(s), 0.4) + big * 0.1, r() * 6));
-    }
-    group.add(new THREE.Mesh(heap.merge(), w.solid));
-    const rock = (s: number, d: number, y: number) => blend('#5a7a8a', '#b8a0a8', noise(d * 0.3 + s, y * 0.3));
-    const v = V(), c = new THREE.Color();
-    const outer = out > 0 ? s0 : s1, inner = out > 0 ? s1 : s0;
-    put(collar(g, outer, out, arc(30, TUBE + 0.1), 15, (s, d, y, n) => { g.place(s, d, y, v); return g.soil(s, v.x, -v.z, 14, Math.sqrt(1 - n.y * n.y) / Math.max(n.y, 0.05), 6, c).clone().lerp(blend('#7c4c3c', '#c08a62', fbm(d * 0.22 + 3, y * 0.3, 3)), 0.6 * smooth(-Math.hypot(d, y - UP), -TUBE - 11, -TUBE)); }, 4.5), w.solid);
-    // The cliff the tube comes back out through, as wide as there's anything to see
-    if (out < 0) put(bake(collar(g, inner, -out, arc(30, TUBE + 0.1), 130, (s, d, y) => rock(s, d, y), 26), [], (n) => water(n).multiplyScalar(0.8)), k.solid);
-    more.bush.push(...fringe(g, outer, out, arc(30, TUBE + 0.1).filter(([, y]) => y > 3), 15, outer, 230, 0.04));
-    more.far.push(...over(m, g, site, w, (s, d) => 17.5 + fbm(s * 0.05, d * 0.05, 3) * 6, 20, s0 + (out > 0 ? 6 : 8), s1 - (out > 0 ? 8 : 6)));
+      tone: (s, d, y, n) => {
+        const below = cut.level(s, d) - y, u = smooth(inward(m, s) + (fbm(s * 0.1, d * 0.2 + y * 0.2, 3) - 0.5) * 34, 70, 136);
+        g.place(s, d, y, v);
+        g.soil(s, v.x, -v.z, 14, 20, 6, earth);
+        const rock = blend('#8a7068', '#b89a88', fbm(s * 0.1, d * 0.2 + y * 0.3, 3)).lerp(blend('#3f7488', '#94bcc4', fbm(s * 0.13 + 9, d * 0.3 + y * 0.25, 3)), u).multiplyScalar(0.75 + 0.5 * noise(s * 0.5, d * 0.7 + y * 0.6));
+        return sunlit(m, s, n, below, layered(s, d, y, below, rock, earth), dim, day);
+      },
+      flow: (s) => [0, 0, 1.3 * smooth(inward(m, s), 92, 140), FLOW.sea],
+    }), lamps, dim, 0.4), k.flow);
+    // It glows with what lives on it
+    for (let q = 0; q < 46; q++) { const s = from + r() * (to - from), i = inward(m, s); if (i < DOWN.shut + 6 || r() > smooth(i, 100, 140)) continue; const p = cave(m, g, s, KERB + Math.floor(r() * VAULT)); glow.disc(g.place(s, p.d * 0.96, p.y), 0.25 + r() * 0.5, r() < 0.5 ? '#6affe0' : '#58c8ff', 1.1); }
+    for (const q of [-12, -4]) if (end) for (const [d, y] of arc(5)) glow.disc(g.place((end > 0 ? to : from) + end * q, d * 0.95, y), 9, '#40c8ff', 0.16);
+    // The rock it comes out of, as far as there's anything to see
+    if (end) put(bake(collar(g, end > 0 ? to : from, -end, arc(30, TUBE + 0.4), 62, (s, d, y) => blend('#5a7a8a', '#b8a0a8', fbm(d * 0.05 + s, y * 0.07, 2)), 14, DOWN.deep - 1.5), [], (n) => water(n).multiplyScalar(0.8)), k.solid);
+    if (a >= b) return more;
   }
+  // The top of the water, from below: light coming through it, and nothing of the land over it
+  put(bake(weave(g.place.bind(g), {
+    rows: (b - a) / 4, cols: 16, to: (s) => g.place(s, 0, 0),
+    at: (i, j) => { const s = a + i * 4, d = (j / 8 - 1) * 132; g.place(s, d, 0, above); return [s, d, Math.min(g.height(s, d, above.x, -above.z) - g.road.y(s), DOWN.deep + 4) - 2.5]; },
+    tone: (s, d) => blend('#3fc4e0', '#a8f2f6', fbm(s * 0.03, d * 0.03, 2)), flow: () => [0, 0, 1.5, FLOW.sea],
+  }), [], hue('#ffffff')), k.flow);
   // The floor of the sea, in dunes, with light dancing over it
   const rows = Math.max(1, Math.round((b - a) / 3)), across = 40;
   const lies = (j: number) => { const u = (j / across) * 2 - 1; return Math.sign(u) * (Math.abs(u) ** 1.5 * 76); };
@@ -542,22 +656,23 @@ const reef: Build = (m, g, site, w, k) => {
     schools.set(kind, list);
   }
   for (const [kind, list] of schools) swim(fish(kind), list);
-  for (const [s, i] of every(m.from + 118, 132, site)) if (s < m.to - 90) {
+  for (const [s, i] of every(m.from + THROAT + 64, 132, site)) if (s < m.to - THROAT - 50) {
     // Right over the road and across it, her calf by her side
     const side = i % 2 ? 1 : -1, turn = -side * 1.05;
     swim(whale(), [{ s: s + 30, d: side * 5, y: 23.5, turn, tip: 0.06, size: 1.1, c: '#ffffff' }, { s: s + 12, d: side * 11, y: 20, turn: turn - side * 0.1, tip: 0.1, size: 0.45, c: '#e8f8ff' }]);
   }
   for (let i = 0; i < span * 0.7; i++) glow.disc(g.place(a + r() * span, (r() < 0.5 ? -1 : 1) * (12 + r() * 16), -2 + r() * 24), 0.16 + r() * 0.34, '#dffcff', 0.8);
   // Light from above
-  for (let i = 0; i < span / 9; i++) { const [s, d, wide] = [a + r() * span, lerp(-34, 34, r()), 1.6 + r() * 2.4]; glow.pool((x, y) => g.place(s + (y + 1) * 9 + x * wide * 0.4, d + (y + 1) * 5 + x * wide, -4 + (y + 1) * 26), '#a8f4ff', 0.2); }
+  for (let i = 0; i < span / 9; i++) { const [s, d, wide] = [a + r() * span, lerp(-34, 34, r()), 1.6 + r() * 2.4]; glow.pool((x, y) => g.place(s + (y + 1) * 9 + x * wide * 0.4, d + (y + 1) * 5 + x * wide, -4 + (y + 1) * 15), '#a8f4ff', 0.2); }
   return more;
 };
 
 export const halls = { lava, temple, reef };
-/** The hill each is in: how high, how far out it's level and where it's down to nothing; and how far out there's to be
- * no ground, that far from the nearer end. */
+/** The hill each is in, or the level land it's under: how high, how far out it's level and where it's as it was; and how
+ * far out there's to be no ground, that far from the nearer end. */
+const cutting = (i: number) => (i < DOWN.shut + 22 ? 32 : 0);
 export const HALL: Record<Hall, { half: number; high: number; far: number; bare: (inward: number) => number }> = {
-  lava: { half: 38, high: 24, far: 92, bare: () => 34 }, temple: { half: 23, high: 11, far: 66, bare: () => 24 }, reef: { half: 80, high: 20, far: 128, bare: (i) => (i < THROAT + 1 ? 27 : 74) },
+  lava: { half: 46, high: 0, far: 92, bare: cutting }, temple: { half: 23, high: 11, far: 66, bare: () => 24 }, reef: { half: 84, high: 0, far: 128, bare: cutting },
 };
 
 /** What lies across the road in place of a tree, where there are none: as big, and as solid. */
