@@ -19,12 +19,20 @@ function setDate(el: Element, { start, end }: DOMStringMap) {
       cell.style.setProperty('--w', digitWidth(year[i]!));
     });
   roll('start', start!);
-  if (end && end !== 'Present') roll('end', end);
-  el.querySelector<HTMLElement>('[data-rolling]')!.dataset.mode = !end
-    ? 'none'
-    : end === 'Present'
-      ? 'present'
-      : 'year';
+  const { dataset } = el.querySelector<HTMLElement>('[data-rolling]')!;
+  // Without an end, what was there fades out as it is
+  if (!end) return void (dataset.mode = 'none');
+  // Coming back, it's put in place before it can be seen, so it doesn't roll there from an end long gone
+  const back = dataset.mode === 'none';
+  if (back) dataset.snap = '';
+  if (end !== 'Present') roll('end', end);
+  dataset.slot = end === 'Present' ? 'present' : 'year';
+  if (back) {
+    void el.querySelector<HTMLElement>('.present')!.offsetWidth;
+    el.querySelectorAll('.slot, .slot .cell, .slot .strip').forEach((o) => getComputedStyle(o).transform);
+    delete dataset.snap;
+  }
+  dataset.mode = 'some';
 }
 
 /** The section at a viewport height, counting its wave as already part of it. */

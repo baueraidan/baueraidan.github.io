@@ -12,10 +12,11 @@ interface Props {
 const { start, end } = Astro.props;
 const digits = (n: number) => String(n).split('');
 const endYear = typeof end === 'number' ? end : start;
-const mode = end === undefined ? 'none' : end === 'Present' ? 'present' : 'year';
+const mode = end === undefined ? 'none' : 'some';
+const slot = end === 'Present' ? 'present' : 'year';
 ---
 
-<span class="rolling" data-rolling data-mode={mode} aria-hidden="true">
+<span class="rolling" data-rolling data-mode={mode} data-slot={slot} aria-hidden="true">
   <span class="year" data-year="start">
     {digits(start).map((d, i) => <span class="cell" style={`--d:${d};--w:${digitWidth(d)};--i:${i}`}><span class="strip"></span></span>)}
   </span><span class="end"
@@ -69,6 +70,7 @@ const mode = end === undefined ? 'none' : end === 'Present' ? 'present' : 'year'
   .slot > .year { display: flex; }
   .present { display: block; }
 
-  [data-mode='present'] .slot { transform: translateY(calc(var(--row) * -1)); }
+  [data-slot='present'] .slot { transform: translateY(calc(var(--row) * -1)); }
+  [data-snap] :is(.slot, .slot .cell, .slot .strip) { transition: none; }
   [data-mode='none'] .end { opacity: 0; transform: translateX(-0.5em); }
 </style>
