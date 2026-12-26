@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { LANE, ROAD_HALF } from '../game';
+import { LANE, ROAD_HALF, type Meet } from '../game';
 import { CHUNK, type Line, type Mark } from '../journey';
 import { air } from './air';
 import { Glows } from './glow';
@@ -18,7 +18,7 @@ export type Ground = {
   strip(from: number, to: number, step: number, line: Lines, material: THREE.Material, options?: { tint?: (s: number, d: number, i: number) => THREE.Color }): THREE.Mesh;
   height(s: number, d: number, x: number, z: number): number;
   soil(s: number, x: number, z: number, y: number, steep: number, out: number, color: THREE.Color): THREE.Color;
-  road: { at(s: number): { x: number; z: number; h: number }; y(s: number): number; edges(s: number): [number, number]; apart(s: number, d: number, by?: number): boolean };
+  road: { at(s: number): { x: number; z: number; h: number }; y(s: number): number; edges(s: number): [number, number]; apart(s: number, d: number, by?: number): boolean; other(m: Meet, s: number): number; rise(m: Meet, s: number): number; ramps: { s: number }[]; hauls: { s: number }[] };
   grow: Nursery;
 };
 export type Site = { from: number; to: number; group: THREE.Group; random: () => number; glow: Glows };

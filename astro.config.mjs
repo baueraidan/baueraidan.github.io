@@ -1,12 +1,13 @@
 import { defineConfig, fontProviders } from 'astro/config';
 import { trimFonts } from './fonts.build.mjs';
+import { earlyRace } from './race.build.mjs';
 
 export default defineConfig({
   site: 'https://aidanbauer.me',
   devToolbar: { enabled: false },
   // Not _astro: GitHub Pages can skip folders that start with an underscore.
   build: { assets: 'assets', inlineStylesheets: 'always' },
-  integrations: [trimFonts()],
+  integrations: [trimFonts(), earlyRace()],
   fonts: [
     {
       // Google's build carries only the weight axis (Fontsource's has all five: 1 MB).

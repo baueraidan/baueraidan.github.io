@@ -70,7 +70,9 @@ export class Land {
     for (const piece of pieces) this.waiting.push({ key, piece });
   }
 
-  /** Puts in a little of what's come, or with `hurry` everything. Says whether all that's in sight is there. */
+  /** Puts in a little of what's come, or with `hurry` everything. Says whether all that's in sight is there. The more
+   * that's waiting the more goes in: a set number a frame can't keep up with a fast car on a phone that's saving its
+   * battery and draws half as many frames, and then the road runs out. */
   update(s: number, hurry: boolean) {
     this.trip.extend(s);
     if (s - this.asked > 5) {
@@ -78,7 +80,7 @@ export class Land {
       ask({ id: this.id, s });
       this.sort(s);
     }
-    for (let n = hurry ? Infinity : 3; n > 0 && this.waiting.length; n--) {
+    for (let n = hurry ? Infinity : Math.max(3, Math.ceil(this.waiting.length / 8)); n > 0 && this.waiting.length; n--) {
       const { key, piece } = this.waiting.shift()!;
       const part = this.parts.get(key);
       if (!part) continue;

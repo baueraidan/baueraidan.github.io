@@ -3,31 +3,50 @@ import { ROAD_HALF, SEEN, seeded, type Road } from './game';
 /** Where a run goes: which country it passes through, in what light, and what stands along the way. It all follows
  * from the road and its number, so the thread that draws and the one that lays the land agree. It changes nothing
  * about how the road drives: whatever is built goes where the road is clear anyway. */
-export type Region = 'maple' | 'bamboo' | 'village' | 'snow' | 'cherry' | 'bigsur' | 'clouds';
-export type Light = 'day' | 'golden' | 'dusk' | 'night' | 'dawn' | 'bamboo' | 'snow' | 'cherry' | 'bigsur' | 'clouds';
+export type Region = 'maple' | 'bamboo' | 'village' | 'snow' | 'cherry' | 'bigsur' | 'clouds' | 'torii' | 'flowers' | 'palm' | 'desert' | 'festival' | 'neon' | 'star' | 'islands';
+export type Light = 'day' | 'golden' | 'dusk' | 'night' | 'dawn' | 'bamboo' | 'snow' | 'cherry' | 'bigsur' | 'clouds' | 'torii' | 'flowers' | 'palm' | 'desert' | 'festival' | 'neon' | 'star' | 'islands' | Hall;
+/** Great indoor places, driven right through. */
+export type Hall = 'lava' | 'temple' | 'reef';
+export const HALLS = ['lava', 'temple', 'reef'] as const;
 type Leg = { from: number; region: Region; light: Light };
-export type Kind = 'tunnel' | 'bridge' | 'gallery' | 'fall' | 'train';
+export type Kind = 'tunnel' | 'bridge' | 'gallery' | 'fall' | 'train' | Hall;
 /** `from` and `to` are whole stretches for what's driven through. `s` is the middle of a waterfall, or where a railway leaves the road. */
 export type Mark = { id: number; kind: Kind; from: number; to: number; s: number };
 /** One region giving way to the next: `t` is how far, 0 to 1. */
 export type Blend<T> = { a: T; b: T; t: number };
 
 export const CHUNK = 48;
-/** The time of day goes round, with a choice of places for each. */
-const HOURS: [Region, Light][][] = [
-  [['maple', 'day'], ['bamboo', 'bamboo'], ['cherry', 'cherry'], ['snow', 'snow']],
-  [['maple', 'golden'], ['bigsur', 'bigsur']],
-  [['maple', 'dusk'], ['village', 'dusk']],
-  [['maple', 'night']],
-  [['clouds', 'clouds'], ['maple', 'dawn']],
+/** The time of day goes round, with a choice of places for each. How likely each is to begin with, and how likely in the
+ * end; the rarer ones aren't met before `from` metres, and are as likely as they get `EASE` metres after that. */
+type Place = { region: Region; light: Light; odds: readonly [number, number]; from?: number };
+const HOURS: Place[][] = [
+  [
+    { region: 'maple', light: 'day', odds: [1, 0.3] }, { region: 'bamboo', light: 'bamboo', odds: [1, 0.5] }, { region: 'cherry', light: 'cherry', odds: [1, 0.5] }, { region: 'snow', light: 'snow', odds: [1, 0.6] },
+    { region: 'torii', light: 'torii', odds: [0, 1.2], from: 2600 }, { region: 'flowers', light: 'flowers', odds: [0, 1.2], from: 2600 }, { region: 'palm', light: 'palm', odds: [0, 1.3], from: 3600 },
+  ],
+  [{ region: 'maple', light: 'golden', odds: [1, 0.35] }, { region: 'bigsur', light: 'bigsur', odds: [1, 0.7] }, { region: 'desert', light: 'desert', odds: [0, 1.5], from: 5000 }],
+  [{ region: 'maple', light: 'dusk', odds: [1, 0.35] }, { region: 'village', light: 'dusk', odds: [1, 0.7] }, { region: 'festival', light: 'festival', odds: [0, 1.5], from: 5000 }],
+  [{ region: 'maple', light: 'night', odds: [1, 0.35] }, { region: 'neon', light: 'neon', odds: [0, 1.4], from: 7000 }, { region: 'star', light: 'star', odds: [0, 1.4], from: 11000 }],
+  [{ region: 'clouds', light: 'clouds', odds: [1, 0.8] }, { region: 'maple', light: 'dawn', odds: [0.8, 0.3] }, { region: 'islands', light: 'islands', odds: [0, 1.7], from: 14000 }],
 ];
-const NOON = 0;
+const EASE = 7000;
+/** The halls, from where on, and how many stretches long. */
+const INDOORS: Record<Hall, { from: number; long: number[] }> = { temple: { from: 3600, long: [7, 6] }, reef: { from: 7000, long: [11, 9] }, lava: { from: 10500, long: [11, 9] } };
+/** Metres from one of those to the next. */
+const APART = 2600;
+const [NOON, NIGHT] = [0, 3];
 /** Metres over which the land changes, and the light. */
 const [LAND, AIR] = [260, 420];
-const SEA = new Set<Region>(['cherry', 'bigsur', 'clouds']);
+const SEA = new Set<Region>(['cherry', 'bigsur', 'clouds', 'palm', 'star', 'islands']);
+/** Where there's a sea of cloud below. */
+export const ALOFT = ['clouds', 'star', 'islands'] as const;
+/** Down to the beach, or up among the stars: how far, and how much of the usual ups and downs is left. */
+const LIFT: Partial<Record<Region, readonly [up: number, rolls: number]>> = { palm: [-15.2, 0.3], star: [17, 0.7], islands: [9, 0.9], neon: [3, 0.6], desert: [0, 0.7] };
+const CLIMB = 560;
 const WHERE: Record<Kind, Region[]> = {
-  tunnel: ['maple', 'bamboo', 'snow'], bridge: ['maple', 'bamboo', 'snow', 'cherry', 'bigsur'], gallery: ['maple', 'snow', 'cherry', 'bigsur', 'clouds'],
+  tunnel: ['maple', 'bamboo', 'snow', 'desert', 'flowers'], bridge: ['maple', 'bamboo', 'snow', 'cherry', 'bigsur'], gallery: ['maple', 'snow', 'cherry', 'bigsur', 'clouds'],
   fall: ['maple', 'snow', 'cherry'], train: ['maple', 'snow'],
+  temple: ['maple', 'bamboo', 'cherry', 'snow', 'torii'], reef: ['cherry', 'bigsur', 'palm', 'maple'], lava: ['maple', 'bamboo', 'snow', 'desert', 'bigsur'],
 };
 const smooth = (t: number) => ((t = Math.min(Math.max(t, 0), 1)), t * t * (3 - 2 * t));
 
@@ -36,9 +55,13 @@ export class Journey {
   private legs: Leg[] = [];
   private ends = -600; // the last leg's
   private hour: number;
-  private second = false; // two places are passed in the middle of the day
-  private bags: [Region, Light][][] = HOURS.map(() => []);
+  private second = false; // two places are passed in the middle of the day, and later at night
+  private past: Place[] = [];
+  private home: boolean;
   private random: () => number;
+  /** Of its own, since how far ahead the legs are asked for isn't always the same. */
+  private luck: () => number;
+  private indoors = 0; // where the last hall ended
   private seen = 0; // corners up to here have been looked at
   private free = 380; // nothing's built before here
   private used: Kind[] = [];
@@ -50,23 +73,37 @@ export class Journey {
     this.road = road;
     this.random = seeded(seed ^ 0x5bd1e995);
     // Some seeds start at home: autumn, in the middle of a clear day.
-    const home = seed % 8 === 0;
-    this.hour = home ? NOON : Math.floor(this.random() * HOURS.length);
-    if (home) this.bags[NOON] = [HOURS[NOON]![0]!, ...this.shuffled(HOURS[NOON]!.slice(1))];
+    this.home = seed % 8 === 0;
+    this.luck = seeded(seed ^ 0x2f6e2b1);
+    this.hour = this.home ? NOON : Math.floor(this.luck() * HOURS.length);
+    road.lie = (s, y) => this.lift(s, y);
   }
 
-  private shuffled<T>(list: T[]) {
-    const left = [...list];
-    return Array.from({ length: left.length }, () => left.splice(Math.floor(this.random() * left.length), 1)[0]!);
+  /** How high the road is, given how high it would be. */
+  private lift(s: number, y: number) {
+    const { a, b, t } = this.blend(s, 'region', CLIMB);
+    const [p, q] = [LIFT[a] ?? [0, 1], LIFT[b] ?? [0, 1]];
+    return p[0] + (q[0] - p[0]) * t + y * (p[1] + (q[1] - p[1]) * t);
   }
 
   private leg() {
-    const { hour } = this;
-    if (!this.bags[hour]!.length) this.bags[hour] = this.shuffled(HOURS[hour]!);
-    const [region, light] = this.bags[hour]!.shift()!;
-    this.legs.push({ from: this.ends, region, light });
-    this.ends += (this.legs.length === 1 ? 1500 : 1250) + this.random() * 450;
-    if (hour === NOON && !this.second) this.second = true;
+    const { hour, past, ends, luck } = this;
+    const first = !this.legs.length && this.home;
+    // Likelier the longer it is since it was last met
+    const odds = HOURS[hour]!.map((p) => {
+      const since = past.lastIndexOf(p) < 0 ? 9 : past.slice(past.lastIndexOf(p) + 1).filter((o) => HOURS[hour]!.includes(o)).length;
+      const [a, b] = p.odds, late = smooth((ends - (p.from ?? 1500)) / EASE);
+      return ends < (p.from ?? -Infinity) ? 0 : (a + (b - a) * late || 0.05) * [0, 0.45, 1][Math.min(since, 2)]!;
+    });
+    let at = luck() * odds.reduce((sum, o) => sum + o, 0);
+    let i = odds.findIndex((o) => o > 0 && (at -= o) <= 0);
+    // The only one there is
+    if (i < 0 || first) i = 0;
+    const { region, light } = HOURS[hour]![i]!;
+    past.push(HOURS[hour]![i]!);
+    this.legs.push({ from: ends, region, light });
+    this.ends += (past.length === 1 ? 1500 : 1250) + luck() * 450;
+    if ((hour === NOON || (hour === NIGHT && ends > 9000)) && !this.second) this.second = true;
     else [this.hour, this.second] = [(hour + 1) % HOURS.length, false];
   }
 
@@ -82,8 +119,11 @@ export class Journey {
   region(s: number) {
     return this.blend(s, 'region', LAND);
   }
-  light(s: number) {
-    return this.blend(s, 'light', AIR);
+  light(s: number): Blend<Light> {
+    const hall = this.within(s, ...HALLS);
+    const { a, b, t } = this.blend(s, 'light', AIR);
+    // It changes once the way in is all there is to see of outside, and back before the way out
+    return hall ? { a, b: hall.kind as Hall, t: smooth(Math.min(s - hall.from - 4, hall.to - 22 - s) / 34) } : { a, b, t };
   }
   /** How much of a region there is at a place, 0 to 1. */
   much(s: number, ...of: Region[]) {
@@ -132,7 +172,7 @@ export class Journey {
     const { road, random } = this;
     // What a roof or a bridge can't have in it: anything jumped, anything lying across or falling on it, or a lane gone. Traffic's welcome.
     const things = [
-      ...road.ramps.map((r) => [r.s - 70, r.s + 210] as const), ...road.blocks.map((b) => [b.s - 40, b.s + 40] as const),
+      ...road.ramps.map((r) => [r.s - 70, r.s + 210] as const), ...road.hauls.map((h) => [h.s - 70, h.s + 230] as const), ...road.blocks.map((b) => [b.s - 40, b.s + 40] as const),
       ...road.narrows.map((n) => [n.start - 30, n.end + 90] as const), ...road.rocks.map((r) => [r.s - 170, r.s + 45] as const),
     ].sort((a, b) => a[0] - b[0]);
     const clear: [number, number][] = [];
@@ -143,6 +183,7 @@ export class Journey {
       at = Math.max(at, b);
     }
     const could: Mark[] = [];
+    this.hall(c, since, known, could);
     const add = (kind: Kind, from: number, to: number, s = (from + to) / 2, around = 90) => {
       // Nor anywhere near where another road comes alongside
       if (road.meets.some((m) => from < m.to + SEEN + 70 && to > m.from - SEEN - 70)) return;
@@ -169,10 +210,37 @@ export class Journey {
     if (!could.length) return;
     // Whatever hasn't been seen for longest
     const age = (m: Mark) => (this.used.lastIndexOf(m.kind) < 0 ? 99 : this.used.length - this.used.lastIndexOf(m.kind)) + random() * 1.5;
-    const pick = could.map((m) => [age(m), m] as const).sort((a, b) => b[0] - a[0])[0]![1];
+    const pick = could.find((m) => (HALLS as readonly Kind[]).includes(m.kind)) ?? could.map((m) => [age(m), m] as const).sort((a, b) => b[0] - a[0])[0]![1];
+    if ((HALLS as readonly Kind[]).includes(pick.kind)) this.indoors = pick.to;
     this.used.push(pick.kind);
     this.marks.push({ ...pick, id: ++this.ids });
     this.free = pick.to + 180;
+  }
+
+  /** Room for one of the great indoor places. They're high enough to be jumped in, so only what falls off a hill, or a
+   * road that widens or narrows, is in the way. */
+  private hall(c: { end: number }, since: number, known: number, could: Mark[]) {
+    const { road } = this;
+    const start = Math.max(this.free, since, this.indoors + APART);
+    const kinds = HALLS.filter((k) => start > INDOORS[k].from).map((k) => [this.used.lastIndexOf(k), k] as const).sort((a, b) => a[0] - b[0]).map(([, k]) => k);
+    const shut = [
+      ...road.narrows.map((n) => [n.start - 60, n.end + 110] as const), ...road.rocks.map((r) => [r.s - 200, r.s + 60] as const), ...road.meets.map((m) => [m.from - SEEN - 90, m.to + SEEN + 90] as const),
+      // Nor a jump right at either end, where it's lowest
+      ...road.blocks.filter((b) => b.kind === 'fallen' || b.kind === 'rocks').map((b) => [b.s - 40, b.s + 40] as const),
+    ].sort((a, b) => a[0] - b[0]);
+    for (const kind of kinds) for (const long of INDOORS[kind].long) {
+      let at = start;
+      for (const [a, b] of [...shut, [known, known] as const]) {
+        const [first, last] = [Math.ceil(at / CHUNK), Math.floor(Math.min(a, known) / CHUNK)];
+        for (let k = first; k + long <= last && k * CHUNK < c.end; k++) {
+          const [from, to] = [k * CHUNK, (k + long) * CHUNK];
+          const region = this.pure(from - 90, to + 90);
+          if (!region || !WHERE[kind].includes(region) || this.blend(from - 20, 'light', AIR).t || this.blend(to + 20, 'light', AIR).t) continue;
+          return void could.push({ id: 0, kind, from, to, s: (from + to) / 2 });
+        }
+        at = Math.max(at, b);
+      }
+    }
   }
 
   /** The line of a railway: alongside the road, then straight on where it bends away. Every 6 m or so. */

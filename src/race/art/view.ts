@@ -1,9 +1,8 @@
 import { specks } from './ready';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { baseSpeed, LIMIT, Road, tumble, TUNING, type Coin, type Game, type Vehicle } from '../game';
-import type { Region } from '../journey';
+import { ALOFT, HALLS, type Region } from '../journey';
 import { air, light, now } from './air';
 import { CAR_LONG, train } from './built';
 import { car } from './car';
@@ -16,11 +15,13 @@ import { DEEP } from './pit';
 import { Bits } from './bits';
 import { Coins } from './coins';
 import { Rocks } from './rocks';
+import { room } from './room';
 import { Shade } from './shade';
 import { sky } from './sky';
 import { Magic } from './magic';
 import { crowds, Land } from './land';
 import { Vista } from './vista';
+import { Far } from './far';
 import { materials } from './world';
 import { Body, Wreck } from './wreck';
 
@@ -135,7 +136,7 @@ function beam() {
     if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
   }
   g.setIndex(index);
-  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color: '#ffe3b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color: '#ffe3b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -160,6 +161,7 @@ export class View {
   private gleams = new Glows();
   /** What the headlights fall on. */
   private beam: THREE.Mesh;
+  private far = new Far(this.stuff.glow);
   private leaf = 0; // the last to change its colour
   private turned = 0; // how far the car's nose is from the road's way
   private mine = car();
@@ -212,8 +214,8 @@ export class View {
     this.adapt = options.level === undefined;
     const { renderer, scene, sun } = this;
     renderer.info.autoReset = false;
-    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.add(crowds.root, sun, sun.target, this.hemi, this.heavens.group, this.vista.root, this.puffs.points, this.train.root);
+    scene.environment = room();
+    scene.add(crowds.root, sun, sun.target, this.hemi, this.heavens.group, this.vista.root, this.far.root, this.puffs.points, this.train.root);
     this.train.root.visible = false;
     this.shine.frustumCulled = false;
     this.beam = beam();
@@ -240,21 +242,21 @@ export class View {
     const r = this.random;
     this.drift = Array.from({ length: LEAF_COUNT }, () => ({ p: new THREE.Vector3(r() * 40, r() * 16, r() * 70), spin: new THREE.Vector3(r() * 3, r() * 3, r() * 3), fall: 0.8 + r() * 1.2, size: 0.1 + r() * 0.1 }));
     this.lines = Array.from({ length: STREAKS }, () => ({ a: (r() < 0.5 ? 0 : Math.PI) + (r() - 0.4) * 1.5, r: 3.6 + r() * 5, z: r() * 70, long: 4 + r() * 9 }));
-    this.streaks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: paint([4, 128], (g, w, h) => { const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, '#fff0'); f.addColorStop(0.5, '#ffff'); f.addColorStop(1, '#fff0'); g.fillStyle = f; g.fillRect(0, 0, w, h); }), transparent: true, depthWrite: false, side: THREE.DoubleSide }), STREAKS);
+    this.streaks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: paint([4, 128], (g, w, h) => { const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, '#fff0'); f.addColorStop(0.5, '#ffff'); f.addColorStop(1, '#fff0'); g.fillStyle = f; g.fillRect(0, 0, w, h); }), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), STREAKS);
     this.streaks.frustumCulled = false;
     scene.add(this.streaks);
 
     // One of everything, drawn once out of sight, so nothing has to be got ready mid-run
     const { log, barrier, chevron, narrow, mirror, cone, ramp, vehicle } = this.props;
     const some: THREE.Object3D[] = [log(5, 1, 1), barrier(), chevron(true, 1), chevron(false, 1), narrow(1), mirror(), cone(), ramp()];
-    for (let i = 0; i < 60; i++) some.push(vehicle({ meet: i * 3.1, height: i % 4 ? 1.5 : 3.8, width: 1.7, length: 4 } as Vehicle).group);
+    for (let i = 0; i < 60; i++) some.push(vehicle({ meet: i * 3.1, height: i % 4 ? 1.5 : 3.8, width: 1.7, length: 4, haul: i % 7 === 0 } as Vehicle).group);
     for (const o of [...some]) {
       const far = o.clone();
       far.traverse((m) => m instanceof THREE.Mesh && (m.material = (m.material as THREE.Material).userData.far ?? m.material));
       some.push(far);
     }
-    this.warm.add(...some, ...specks().children);
-    this.warm.traverse((o) => ((o.frustumCulled = false), (o.visible = true)));
+    this.warm.add(...some, ...specks().children, this.far.balloons.clone());
+    this.warm.traverse((o) => ((o.frustumCulled = false), (o.visible = true), o.layers.disableAll()));
     this.warm.position.y = -500;
 
     this.lens = lens(renderer, scene, this.camera, { from: 75, to: 330 });
@@ -265,30 +267,52 @@ export class View {
     renderer.compile(scene, this.camera);
     this.lens.prepare();
     renderer.setRenderTarget(this.lens.raw);
-    void renderer.compileAsync(this.warm, this.camera, scene).then(() => (this.made = true));
+    renderer.compile(this.warm, this.camera, scene);
     renderer.setRenderTarget(null);
+    scene.add(this.warm);
+    for (const light of [sun, this.hemi]) light.layers.enable(1);
+    scene.traverse((o) => 'material' in o && this.cold.push(o as THREE.Mesh));
   }
-  /** Whether what's in sight at the start can be drawn: it's shown as soon as it can. */
+  /** Whether all there is to draw with has been made: null while it's waited for. */
   private able: boolean | null = false;
-  /** Whether everything else can be too, and then whether it has been. Until then a run would falter. */
-  private made = false;
+  /** Whether it's all been used once, too. Until then a run would falter. */
   ready = false;
-
-  /** Draws a few more of the things that aren't about yet, out of sight, or with `hurry` a lot more. */
-  heat(hurry: boolean) {
-    if (this.ready || !this.made || !this.begun) return;
-    if (!this.warm.parent) this.scene.add(this.warm);
-    this.frames = 0;
-    for (const o of this.warm.children.slice(0, this.heated)) this.warm.remove(o);
-    if (!this.warm.children.length) {
-      this.warm.removeFromParent();
-      this.ready = true;
-      return;
-    }
-    this.heated = hurry ? 40 : 8;
-    this.warm.children.forEach((o, i) => (o.visible = i < this.heated));
+  private made = 0;
+  /** How much of it there is so far. */
+  get progress() {
+    return this.made / Math.max(this.renderer.info.programs!.length, 1);
   }
-  private heated = 0;
+
+  /** Sees how far the phone's got. Asking can hold everything up, so it's only about the next it hasn't done. */
+  private check() {
+    const all = this.renderer.info.programs! as unknown as { isReady(): boolean }[];
+    while (this.made < all.length && all[this.made]!.isReady()) this.made++;
+    return this.made === all.length;
+  }
+
+  /** What's not been drawn yet. */
+  private cold: THREE.Mesh[] = [];
+
+  /** Has the first go at drawing whatever's been made, out of sight. That takes a phone as long as making it did, so
+   * it's not left till the rest is. */
+  private heat() {
+    const { cold, camera, renderer } = this;
+    const ready = ({ material }: THREE.Mesh) => [...((renderer.properties.get(material) as { programs?: Map<string, { isReady(): boolean }> }).programs?.values() ?? [])].every((p) => p.isReady());
+    const some: THREE.Mesh[] = [];
+    this.cold = cold.filter((o) => some.length > 30 || !ready(o) || !some.push(o));
+    if (!some.length) return;
+    for (const o of some) o.layers.enable(1);
+    camera.layers.set(1);
+    renderer.setRenderTarget(this.lens.raw);
+    renderer.render(this.scene, camera);
+    renderer.setRenderTarget(null);
+    camera.layers.set(0);
+    for (const o of some) o.layers.disable(1);
+  }
+  /** Whether the phone has taken the graphics away. */
+  get blind() {
+    return this.renderer.getContext().isContextLost();
+  }
   private adapt: boolean;
 
   resize() {
@@ -332,7 +356,7 @@ export class View {
     this.coins.step(dt, this.time, s, road.coins, (s, d, y, out) => this.world!.place(s, d, y, out), (s) => road.at(s).h, (c) => {
       // Gone while another car's passing through, and back once it has
       let size = 1;
-      if (!over) for (const v of road.traffic) if (Math.abs(v.x - c.x) < v.width / 2 + 0.9 && c.y < v.height + 0.3) size = Math.min(size, smooth(Math.abs(v.s - c.s) - v.length / 2, 1, 7));
+      if (!over) for (const v of road.traffic) if (!(v.haul && c.y > clamp((c.s - v.s + v.length / 2) / TUNING.haul.length, 0, 1) * TUNING.haul.height - 0.3) && Math.abs(v.x - c.x) < v.width / 2 + 0.9 && c.y < v.height + 0.3) size = Math.min(size, smooth(Math.abs(v.s - c.s) - v.length / 2, 1, 7));
       return size;
     }, nose, this.camera.quaternion);
     if (!this.ready) this.coins.warm();
@@ -401,12 +425,14 @@ export class View {
     }
     const done = this.world!.update(game.s, !this.begun);
     if (!this.able) {
-      if (done && this.able === false) {
+      if (this.able === null) this.able = this.check() || null;
+      else if (done) {
         this.able = null;
         this.renderer.setRenderTarget(this.lens.raw);
-        void this.renderer.compileAsync(this.scene, this.camera).then(() => (this.able = true));
+        this.renderer.compile(this.scene, this.camera);
         this.renderer.setRenderTarget(null);
-      }
+      } else this.check();
+      this.heat();
       return false;
     }
     this.travel(game);
@@ -429,6 +455,15 @@ export class View {
     this.lens.draw(dt && !this.still.matches && !game.over ? this.open / Math.max(dt, 0.004) : 0, this.still.matches ? 0 : clamp(this.wide / 34, 0, 1) * 0.42 + (this.wreck ? 0.3 * smooth(this.ended, 0, 1) : 0), this.pivot.matrixWorld.clone().invert(), this.wreck ? smooth(this.ended, 0.05, 1.2) * 0.86 : 0, this.wreck && !this.still.matches ? Math.exp(-this.ended * 11) * 0.45 : 0);
     for (const o of hidden) o.visible = false;
     if (done) this.begun = true;
+    if (done && !this.ready) {
+      // Whatever was left
+      if (this.cold.length) this.heat();
+      else {
+        this.warm.removeFromParent();
+        this.ready = true;
+        this.frames = 0;
+      }
+    }
     return done;
   }
 
@@ -471,7 +506,7 @@ export class View {
     hemi.groundColor.copy(now.hemi[1]!);
     hemi.intensity = now.hemiI;
     this.scene.environmentIntensity = now.env;
-    air.inside.value = trip.span('tunnel', s - 6, 14);
+    air.inside.value = Math.max(trip.span('tunnel', s - 6, 14), ...HALLS.map((k) => trip.span(k, s - 6, 14)));
     // Foam takes on the light
     const { foam } = this.stuff.works;
     (foam as THREE.MeshBasicMaterial).color.setFromVector3(now.water);
@@ -495,7 +530,8 @@ export class View {
     // The corners of the view see furthest round, further still as it tips
     const tall = Math.tan((camera.fov * Math.PI) / 360), level = Math.hypot(e[8]!, e[10]!);
     this.heavens.update(sea, this.renderer.getPixelRatio(), Math.atan2(-e[8]!, e[10]!), Math.atan((Math.hypot(tall * camera.aspect, tall * 0.3)) / Math.max(level - tall * Math.abs(e[9]!), 0.2)) + 0.12);
-    this.vista.update(this.camera.position, road, s, this.time, sea, ahead((s) => trip.much(s, 'clouds')), trip.much(s, 'snow') * (1 - air.inside.value));
+    this.vista.update(this.camera.position, road, s, this.time, sea, ahead((s) => trip.much(s, ...ALOFT)), trip.much(s, 'snow') * (1 - air.inside.value));
+    this.far.update(this.camera.position, road, trip, s, this.time, air.inside.value, this.still.matches);
 
     // Headlights, and everyone's tail lights
     const heads = Math.max(now.heads, air.inside.value * 0.35) * (game.fell ? 0 : 1);
@@ -529,17 +565,22 @@ export class View {
         gleams.pool((x, y) => world!.place(c.s - 13 + y * 10, c.x + x * 2.4, c.y + 0.1), '#ffe9bd', 0.3 * heads * near);
         continue;
       }
+      if (c.haul) {
+        for (const x of [-1.38, 1.38]) gleams.disc(world!.place(c.s - 2.75, c.x + x, 0.92, v), 1.8, '#ff2020', lerp(0.35, 0.9, heads) * near);
+        continue;
+      }
       const back = c.s - c.length / 2 - 0.15, wide = c.width / 2 - 0.3;
       for (const x of [-wide, wide]) gleams.disc(world!.place(back, c.x + x, c.y + 0.82, v), 1.7, '#ff2020', 0.8 * heads * near);
       gleams.pool((x, y) => world!.place(c.s + 14 + y * 11, c.x + x * 3, 0.1), '#ffe9bd', 0.3 * heads * near);
     }
     // Lamps on whatever's in the way, and up the sides of the way over it, or nobody would see them in time
-    const { length, width, height } = TUNING.ramp;
-    for (const r of road.ramps) {
-      if (r.s < s - 14 || r.s > s + 320) continue;
-      const near = heads * smooth(s + 340 - r.s, 0, 60);
-      for (const x of [-1, 1]) for (const k of [0.05, 0.5, 0.95]) gleams.disc(world!.place(r.s + k * length, r.x + (x * width) / 2, 0.25 + k * height, v), 1.5, '#ffb347', 0.95 * near);
-    }
+    const sides = (from: number, d: number, { length, width, height }: { length: number; width: number; height: number }) => {
+      if (from < s - 14 || from > s + 320) return;
+      const near = heads * smooth(s + 340 - from, 0, 60);
+      for (const x of [-1, 1]) for (const k of [0.05, 0.5, 0.95]) gleams.disc(world!.place(from + k * length, d + (x * width) / 2, 0.25 + k * height, v), 1.5, '#ffb347', 0.95 * near);
+    };
+    for (const r of road.ramps) sides(r.s, r.x, TUNING.ramp);
+    for (const { car } of road.hauls) sides(car.s - car.length / 2, car.x, TUNING.haul);
     for (const b of road.blocks) {
       if (b.s < s - 14 || b.s > s + 320) continue;
       const near = heads * smooth(s + 340 - b.s, 0, 60);
@@ -580,8 +621,7 @@ export class View {
 
     // Its nose follows the ground, or its path through the air
     const slope = Math.atan((road.y(s + 2) - road.y(s - 2)) / 4);
-    const { length, height } = TUNING.ramp;
-    const up = game.ramp ? Math.atan(height / length) : game.y > 0 ? lerp(0.24, -0.16, game.flight) : 0;
+    const up = game.ramp ? game.climb : game.y > 0 ? lerp(0.24, -0.16, game.flight) : 0;
     this.pitch = lerp(this.pitch, up, ease(game.ramp ? 18 : 9));
     // A kickflip: right over sideways, slow to start and to finish, so it lands flat
     const over = game.flip && game.y > 0 && !game.ramp ? smooth(game.flight, 0.05, 0.88) * Math.PI * 2 * this.rolls : 0;
@@ -674,7 +714,9 @@ export class View {
       one.group.rotation.set(v.oncoming ? -lean : lean, -road.at(v.s).h + (v.oncoming ? Math.PI + slant : 0), 0);
       one.group.scale.setScalar(smooth(s + 330 - v.s, 0, 45) + 0.001);
       // Each glow keeps a size that can be seen from far off
-      for (const g of one.signals) g.children[1]!.scale.setScalar(Math.max(2.3, (v.s - s + 13) * 0.075));
+      if (!v.haul) for (const g of one.signals) g.children[1]!.scale.setScalar(Math.max(2.3, (v.s - s + 13) * 0.075));
+      // Down on its springs, for whoever's on their way over it. They're between it and the eye by then
+      if (v.haul && 'cab' in one && one.cab) one.cab.scale.y = 1 - 0.5 * smooth(s, v.s - v.length / 2 + 2.5, v.s - v.length / 2 + 6.5) * (Math.abs(game.x - v.x) < 2.6 ? 1 : 0);
       one.signals[0].visible = v.signal < 0 && blink;
       one.signals[1].visible = v.signal > 0 && blink;
     }
@@ -780,7 +822,7 @@ export class View {
     const calm = this.still.matches ? 0.4 : 1;
     // Under a roof it stays low, and in the middle
     const { trip } = world!;
-    const roof = Math.max(...[-30, -16, 0].flatMap((o) => [trip.span('tunnel', at.s + o, 10), trip.span('gallery', at.s + o, 10)]));
+    const roof = Math.max(...[-30, -16, 0].flatMap((o) => [trip.span('tunnel', at.s + o, 10), trip.span('gallery', at.s + o, 10), ...HALLS.map((k) => trip.span(k, at.s + o, 10) * 0.45)]));
     const back = lerp(13, lerp(27, 17, roof), far * calm), high = lerp(5.2, lerp(14.5, 5.6, roof), far * calm);
     // Out over the drop a little, for a better view of it
     const [lo, hi] = road.bounds(at.s - back);

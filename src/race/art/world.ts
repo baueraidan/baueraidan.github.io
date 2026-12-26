@@ -1,16 +1,20 @@
 import * as THREE from 'three';
 import { LANE, OTHER, PAINT, ROAD_HALF, SEEN, type Block, type Meet, type Road } from '../game';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHUNK, type Journey, type Mark, type Region } from '../journey';
+import { ALOFT, CHUNK, HALLS, type Hall, type Journey, type Mark, type Region } from '../journey';
 import { air } from './air';
+import { bakeds, FLOW } from './baked';
 import { BAY, bridge, coast, fall, gallery, tunnel, viaduct, village, works, type Site } from './built';
 import { Glows, glows } from './glow';
+import { HALL, halls, toppled } from './halls';
 import { clamp, fbm, grain, lerp, MELT, mix, noise, paint, seeded, share, smooth, surface, THIN, wind } from './kit';
 import { masonry } from './masonry';
 import type { Role } from './pack';
 import { FLORA, LITTER, SUN, TUFTS, type Nursery, type Plant } from './plants';
 import { carve, Pit } from './pit';
 import type { Props } from './props';
+import { bloom, field, OPEN } from './open';
+import { STREETS } from './streets';
 import { hall, lantern, pagoda } from './temples';
 import { RIVER } from './vista';
 
@@ -25,6 +29,29 @@ export const SOLID = 225;
 const BEHIND = 70;
 /** How high the wall's stones are laid, before they're stretched to suit. */
 const LAID = 5;
+
+/** Where there's no wall by the road, nor a rail. */
+const BARE = ['village', 'festival', 'torii', 'flowers', 'palm', 'desert', 'star', 'neon', 'islands'] as const;
+/** Where there's no land by it either. */
+const VOID = ['star', 'neon', 'islands'] as const;
+const TOWN = ['village', 'festival'] as const;
+const indoors = (m: Mark | null): m is Mark & { kind: Hall } => !!m && (HALLS as readonly string[]).includes(m.kind);
+
+/** How far the light of the sea reaches out over the road from under it. */
+const SHORE = 26;
+/** The lie of the land in places that have their own: how high it is so far out on one side, given what it would be
+ * otherwise. `n` is rough and `fine` finer. */
+type Lay = (o: { h: number; out: number; side: number; base: number; n: number; fine: number; x: number; z: number }) => number;
+const gone: Lay = ({ h, out, base }) => Math.min(h, lerp(base - 0.4, RIVER - 16, smooth(out, 0, 15)));
+const LAY: Partial<Record<Region, Lay>> = {
+  torii: ({ h, out, side, base, n, fine }) => (side < 0 ? lerp(base + 0.1 + smooth(out, 0, 4) * 0.3 + out * (0.1 + n * 0.2) + fine * Math.min(out, 4) * 0.4, h, smooth(out, 20, 46)) : lerp(base + 0.05 + out * 0.09 + fine * Math.min(out, 4) * 0.4, h, smooth(out, 17, 38))),
+  flowers: ({ out, side, base, x, z, fine }) => base + 0.05 + fine * Math.min(out, 3) * 0.2 + smooth(out, 2, 55) * (10 * fbm(x * 0.012 + (side > 0 ? 7 : 2), z * 0.012, 3) - 1.5) + smooth(out, 55, 165) * 26 * fbm(x * 0.009 + 4, z * 0.008, 3),
+  palm: ({ out, side, base, n, fine, x, z }) => (side < 0
+    ? base + 0.1 + smooth(out, 1, 9) * 0.5 + smooth(out, 4, 26) * (3.4 * fbm(x * 0.05, z * 0.05, 3) - 0.6) + fine * Math.min(out, 5) * 0.5 + smooth(out, 34, 130) * (12 + 40 * n)
+    : lerp(base + 0.05, RIVER - 0.1, smooth(out, 1, 17) * 0.6 + Math.min(Math.max(out - 1, 0) / 18, 1) * 0.4) + fine * Math.min(out, 5) * 0.35 * smooth(out, 20, 10) - smooth(out, 17, 60) * 10),
+  desert: ({ out, base, n, fine, x, z }) => base + 0.05 + smooth(out, 1, 30) * (6.5 * fbm(x * 0.018 + 3, z * 0.018, 3) - 2) + fine * Math.min(out, 5) * 0.35 + smooth(out, 70, 200) * 20 * n,
+  star: gone, neon: gone, islands: gone,
+};
 
 const shared = (mesh: THREE.Mesh) => (share(mesh.geometry), mesh);
 
@@ -79,7 +106,7 @@ export function materials() {
     post: share(new THREE.CylinderGeometry(0.07, 0.07, 1.1, 5)),
     water,
     walls: { fine: masonry(CHUNK, LAID, true), plain: masonry(CHUNK, LAID, false) },
-    works: works(), glow: glows(),
+    works: works(), glow: glows(), baked: bakeds(), bloom: share(bloom()),
     pagoda: shared(pagoda()), hall: shared(hall(17)), lantern: lantern(),
   };
 }
@@ -131,7 +158,7 @@ export class World {
     for (const b of this.road.blocks) {
       if (b.kind !== 'hole' || Math.abs(b.s - s) > b.length / 2 + by) continue;
       let pit = this.pits.get(b);
-      if (!pit) this.pits.set(b, (pit = new Pit(b, this.road.edges(b.s), this.trip.much(b.s, 'village'))));
+      if (!pit) this.pits.set(b, (pit = new Pit(b, this.road.edges(b.s), indoors(this.trip.within(b.s, ...HALLS)) ? 1 : this.trip.much(b.s, ...BARE))));
       near.push(pit);
     }
     return near;
@@ -148,7 +175,7 @@ export class World {
       else open = Math.max(open, f);
     }
     const { trip } = this;
-    const town = trip.much(s, 'village');
+    const town = trip.much(s, ...BARE);
     const m = this.road.meet(s);
     // Between two roads it sinks to nothing as they close
     const low = m && (s <= m.from - PAINT || s >= m.to + PAINT) ? smooth(this.road.gap(m, s), 3.6, 26) : 1;
@@ -158,7 +185,7 @@ export class World {
 
   /** How high the wall is on the far side of the other road. */
   private high(_: Meet, s: number) {
-    return lerp(3.2 + wave(s, 45, 1) * 2.2, 0.45, this.trip.much(s, 'village'));
+    return lerp(3.2 + wave(s, 45, 1) * 2.2, 0.45, this.trip.much(s, ...BARE));
   }
 
   /** The height of the land at a point beside the road. */
@@ -167,7 +194,7 @@ export class World {
     const [lo, hi] = this.road.edges(s);
     const { trip } = this;
     // Level ground for a village
-    const town = trip.much(s, 'village');
+    const town = trip.much(s, ...TOWN);
     if (town && d < lo) d = lerp(d, Math.min(d + 17, lo - 1.6 - Math.min(lo - d, 2) * 0.1), town);
     if (town && d > hi) d = lerp(d, Math.max(d - 15, hi + 0.2), town);
     const { open, cut, wall } = this.lie(s);
@@ -205,11 +232,26 @@ export class World {
       for (const pit of this.holes(s, 8)) h -= pit.slump(s, out);
       if (cut) h = lerp(h, base + 9 * smooth(out, 0.5, 9) + fine * Math.min(out, 7), cut * (1 - smooth(out, 22, 50)));
     }
+    const land = trip.region(s);
+    const [p, q] = [LAY[land.a], LAY[land.b]];
+    if (p || q) {
+      const side = d < (lo + hi) / 2 ? -1 : 1, out = side < 0 ? lo - 1.15 - d : d - hi - 1.25;
+      const o = { h, out, side, base, n, fine, x, z };
+      const own = lerp(p ? p(o) : h, q ? q(o) : h, land.t);
+      // Where another road is near the ground is its business too
+      if (out > 0) h = apart && !VOID.some((v) => v === land.a || v === land.b) ? lerp(own, Math.min(h, Math.max(own, base + this.road.rise(apart, s)) + 0.8 + n), 1 - smooth(beyond - OTHER - d, 24, 60)) : own;
+    }
     for (const m of trip.marks) {
       if (s < m.from - 60 || s > m.to + 60) continue;
       if (m.kind === 'tunnel') {
         const k = trip.span('tunnel', s, 24);
         h = Math.max(h, lerp(h, base + 15.5 + n * 5 + Math.max(Math.abs(d) - 14, 0) * (d < 0 ? 0.7 : 0.12) + fine, k * smooth(Math.abs(d), 6.5, 9)));
+      } else if (indoors(m)) {
+        // A hill to go into, which comes no nearer the way in than it need
+        const { high, half, far } = HALL[m.kind], before = Math.max(m.from - s, s - m.to, 0), over = Math.abs(d);
+        const k = trip.span(m.kind, s, 34) * lerp(smooth(over, 13 + before * 0.7, 26 + before * 0.9), 1, smooth(Math.min(s - m.from, m.to - s), 0, 14)) * (1 - smooth(over, half, far)) * smooth(over, 9, 14);
+        if (!before && over < 12) h = base - 0.1;
+        h = Math.max(h, lerp(h, base + high + (n - 0.5) * 9, k));
       } else if (m.kind === 'gallery') {
         const k = trip.span('gallery', s, 16);
         if (d < 0) h = Math.max(h, lerp(h, base + 8.4 + Math.max(-d - 9, 0) * 1.1 + fine * 2, k * smooth(-d, 7, 8.5)));
@@ -248,6 +290,7 @@ export class World {
       blend(f.grass, n * 1.5 - 0.1 + (fine - 0.5) * 0.5, color);
       color.lerp(blend(f.litter, fine * 1.2, dab), litter * f.littered);
       color.lerp(blend(f.rock, n * 0.9 + fine * 0.7 - 0.25, dab), smooth(steep, 0.95, 1.7) * 0.92);
+      if (r === 'flowers') color.lerp(field(x, z, dab), smooth(out, 26, 32) * 0.9 * (1 - smooth(steep, 0.45, 0.9)));
       if (r === 'snow') color.lerp(blend(DRIFT, n + fine * 0.4, dab), (1 - smooth(steep, 0.75, 1.5)) * 0.96);
       return color;
     };
@@ -282,15 +325,15 @@ export class World {
   }
 
   /** A sheet of ground, `at` giving each corner's place along and across the road. Its light joins up with its neighbours'. */
-  private sheet(nu: number, nv: number, at: (i: number, j: number) => { x: number; z: number; s: number; d: number }, drop: (i: number, j: number, out: number) => number, keep: (out: number) => boolean, trees: Plant[], pits: Pit[] = []) {
+  private sheet(nu: number, nv: number, at: (i: number, j: number) => { x: number; z: number; s: number; d: number }, drop: (i: number, j: number, out: number) => number, keep: (out: number) => boolean, trees: Plant[], pits: Pit[] = [], bar?: (s: number, d: number) => boolean) {
     const wide = nv + 3;
-    const px = new Float32Array((nu + 3) * wide), py = px.slice(), pz = px.slice(), po = px.slice(), ps = px.slice();
+    const px = new Float32Array((nu + 3) * wide), py = px.slice(), pz = px.slice(), po = px.slice(), ps = px.slice(), pd = px.slice();
     for (let i = 0; i < nu + 3; i++) for (let j = 0; j < wide; j++) {
       const k = i * wide + j;
       const { x, z, s, d } = at(i - 1, j - 1);
       const [lo, hi] = this.road.edges(s);
       const y = this.height(s, d, x, z);
-      [px[k], py[k], pz[k], po[k], ps[k]] = [x, y, -z, d < (lo + hi) / 2 ? lo - d : d - hi, s];
+      [px[k], py[k], pz[k], po[k], ps[k], pd[k]] = [x, y, -z, d < (lo + hi) / 2 ? lo - d : d - hi, s, d];
     }
     const position: number[] = [], normal: number[] = [], color: number[] = [], index: number[] = [], deep: number[] = [];
     const [a, b] = [new THREE.Vector3(), new THREE.Vector3()];
@@ -313,6 +356,7 @@ export class World {
     const outs = (i: number, j: number) => po[(i + 1) * wide + j + 1]!;
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
       if (![outs(i, j), outs(i + 1, j), outs(i, j + 1), outs(i + 1, j + 1)].some(keep)) continue;
+      if (bar && [0, 1].every((a) => [0, 1].every((b) => { const q = (i + a + 1) * wide + j + b + 1; return bar(ps[q]!, pd[q]!); }))) continue;
       const k = i * (nv + 1) + j;
       index.push(k, k + 1, k + nv + 1, k + 1, k + nv + 2, k + nv + 1);
     }
@@ -379,13 +423,14 @@ export class World {
       const [lo, hi] = this.road.edges(s);
       const out = d < 0 ? lo - d : d - hi;
       const { trip } = this;
-      if (out < (d < 0 ? 15 : 17) + 12 * trip.much(s, 'village') || (d > 0 && trip.sea(s) > 0.4) || trip.span('bridge', s, 60) > 0.05) continue;
+      if (out < (d < 0 ? 15 : 17) + 12 * trip.much(s, ...TOWN) + 16 * trip.much(s, 'flowers', 'palm') || (d > 0 && trip.sea(s) > 0.4) || trip.span('bridge', s, 60) > 0.05) continue;
       if ((trip.within(s, 'tunnel') && out < 34) || (trip.within(s, 'gallery') && d < 0 && out < 22) || (trip.within(s, 'fall') && d < 0 && out < 40)) continue;
-      if (this.road.apart(s, d, 5)) continue;
+      if (this.road.apart(s, d, 5) || this.under(s, d, trip.within(s, 'reef') ? 200 : 6)) continue;
       const rail = d > 0 && trip.marks.find((m) => m.kind === 'train' && s > m.from - 60 && s < m.to + 300);
       if (rail && trip.line(rail).away(x, z) < 8) continue;
       const land = trip.region(s);
       const flora = FLORA[random() < land.t ? land.b : land.a];
+      if (flora.wooded !== undefined && random() > flora.wooded) continue;
       const y = this.height(s, d, x, z);
       // Few on the near bank, so the river shows
       if (y < RIVER + 2.5 || r > (flora === FLORA.bigsur ? 0.2 : d > 0 && out < 54 ? 0.16 : 0.86) || this.hides(s, d, y + 8)) continue;
@@ -403,8 +448,18 @@ export class World {
     return wood;
   }
 
+  /** Whether this is where a great hall is, or within so much of it. */
+  private under(s: number, d: number, by = 0) {
+    const m = this.trip.within(s, ...HALLS);
+    if (!indoors(m)) return false;
+    return Math.abs(d) < HALL[m.kind].bare(Math.min(s - m.from, m.to - s)) + by;
+  }
+
   private tile(tx: number, tz: number, group: THREE.Group) {
     const [x0, z0] = [tx * TILE, tz * TILE];
+    // Nothing shows through a sea of cloud
+    const aloft = (x: number, z: number) => this.trip.much(this.road.near(x, z).s, 'star', 'islands') > 0.99;
+    if ([0, 0.5, 1].every((a) => [0, 0.5, 1].every((b) => aloft(x0 + a * TILE, z0 + b * TILE)))) return;
     const near = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => this.wood(tx + i, tz + j).all)).filter((p) => p.x > x0 - 9 && p.x < x0 + TILE + 9 && -p.z > z0 - 9 && -p.z < z0 + TILE + 9);
     const { mesh, water } = this.sheet(TILE / STEP, TILE / STEP, (i, j) => {
       const [x, z] = [x0 + i * STEP, z0 + j * STEP];
@@ -416,7 +471,7 @@ export class World {
       const m = d < 0 && Math.abs(d + ROAD_HALF + OTHER / 2) < OTHER / 2 + 11 ? this.road.meet(s) : null;
       if (m && (Math.abs(s - m.from + PAINT) < 14 || Math.abs(s - m.to - PAINT) < 14)) return 6;
       return Math.max(1.6 * (1 - smooth(out, 9.5, 13)), this.road.apart(s, d, 13) ? (this.road.apart(s, d, 5) ? 3.4 : 1.6) : 0);
-    }, (out) => out > 9.5, near);
+    }, (out) => out > 9.5, near, [], (s, d) => this.under(s, d));
     if (mesh.geometry.index!.count) group.add(mesh);
     if (water?.geometry.index!.count) group.add(water);
     const { mid, far, pines } = this.wood(tx, tz);
@@ -439,7 +494,7 @@ export class World {
       return random() < t ? b : a;
     };
     const put = (s: number, d: number, size: number, tones: Plant['tones'], region: Region, behind = false) => {
-      if (trip.within(s + 3, 'tunnel', 'gallery') || trip.within(s - 3, 'tunnel', 'gallery') || trip.span('bridge', s, 12) > 0 || (d < 0 && trip.within(s, 'fall'))) return;
+      if (trip.within(s + 3, 'tunnel', 'gallery') || trip.within(s - 3, 'tunnel', 'gallery') || trip.span('bridge', s, 12) > 0 || (d < 0 && trip.within(s, 'fall')) || trip.within(s + 6, ...HALLS) || trip.within(s - 6, ...HALLS)) return;
       const v = this.place(s, d);
       const y = this.height(s, d, v.x, -v.z);
       if (y < RIVER + 1.5 || this.road.apart(s, d, 2.6)) return;
@@ -452,13 +507,13 @@ export class World {
     }
     for (let s = from + random() * 5; s < to; s += 6.5 + random() * 4) {
       const region = land(s);
-      if (region === 'village' || region === 'bamboo' || (region === 'bigsur' && random() < 0.55)) continue;
+      if (region === 'village' || region === 'bamboo' || FLORA[region].open || (region === 'bigsur' && random() < 0.55)) continue;
       put(s, road.edges(s)[0] - 5 - random() * 4 - this.lie(s).open * 5, 0.95 + random() * 0.45, FLORA[region].trees[Math.floor((wave(s, 60, 5) * 1.5 + random() * 0.45) * 5) % 5]!, region);
     }
     for (let s = from + random() * 9; s < to; s += 9 + random() * 13) {
       if (this.lie(s).cut < 0.3 && random() < 0.62) continue;
       const region = land(s);
-      if (region === 'village' || region === 'bamboo') continue;
+      if (region === 'village' || region === 'bamboo' || FLORA[region].open) continue;
       put(s, road.edges(s)[1] + 4.5 + random() * 3.5, 0.55 + random() * 0.4, FLORA[region].trees[Math.floor((wave(s, 60, 9) * 1.5 + random() * 0.4) * 5) % 5]!, region);
     }
     this.rows.set(k, row);
@@ -466,8 +521,9 @@ export class World {
   }
 
   /** A strip along the road, `line` giving its points across. Rows where `skip` says so are left out. */
-  strip(from: number, to: number, step: number, line: (s: number) => (readonly [d: number, y: number])[], material: THREE.Material, options: { skip?: (s: number, d: number) => boolean; /** holes to be cut out of it */ pits?: Pit[]; tint?: (s: number, d: number, i: number) => THREE.Color; tile?: number } = {}) {
-    const { skip, tint, tile = 9, pits = [] } = options;
+  strip(from: number, to: number, step: number, line: (s: number) => (readonly [d: number, y: number])[], material: THREE.Material, options: { skip?: (s: number, d: number) => boolean; /** holes to be cut out of it */ pits?: Pit[]; tint?: (s: number, d: number, i: number) => THREE.Color; tile?: number; flow?: (s: number, d: number) => readonly [number, number, number, number] } = {}) {
+    const { skip, tint, tile = 9, pits = [], flow } = options;
+    const flows: number[] = [];
     const outs: number[] = [];
     const position: number[] = [], uv: number[] = [], color: number[] = [], index: number[] = [];
     const v = new THREE.Vector3();
@@ -481,6 +537,7 @@ export class World {
         uv.push(d / tile, s / tile);
         if (pits.length) outs.push(Math.min(...pits.map((p) => p.edge(s, d))));
         if (tint) tint(s, d, i).toArray(color, color.length);
+        if (flow) flows.push(...flow(s, d));
         if (!r || !i) return;
         if (skip?.(s - step / 2, (d + points[i - 1]![0]) / 2)) return;
         const a = r * wide + i;
@@ -491,6 +548,7 @@ export class World {
     g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     if (tint) g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+    if (flow) g.deleteAttribute('uv').setAttribute('flow', new THREE.Float32BufferAttribute(flows, 4));
     g.setIndex(index);
     g.computeVertexNormals();
     if (pits.length) carve(g, outs);
@@ -578,14 +636,36 @@ export class World {
     const high = m ? (s: number) => (both ? this.high(m, s) : s > m.from - PAINT && s < m.to + PAINT ? 0 : this.lie(s).wall) : undefined;
     const left = (s: number) => line?.(s) ?? road.edges(s)[0];
 
-    // The road, going to earth and leaves at its edges
-    group.add(this.strip(from, to, pits.length ? 0.4 : 2, (s) => {
+    const inner = trip.within(from + 1, ...HALLS), room = indoors(inner) ? inner : null;
+    const lay = (s: number) => {
       const [lo, hi] = [left(s), road.edges(s)[1]];
       return lines.map((f) => [lerp(lo - 1.15, hi + 1.35, f), 0.03 * Math.sin(f * Math.PI) - 0.1 * (1 - smooth(near(s, lerp(lo - 1.15, hi + 1.35, f)), 0, 0.9))] as const);
-    }, stuff.asphalt, {
+    };
+    // Some have a floor of their own
+    const fine = pits.length ? 0.4 : 2, sunk = trip.marks.find((o) => o.kind === 'reef' && to > o.from - SHORE && from < o.to + SHORE);
+    // Light through the water comes and goes along the road, in from the shore
+    const wet = (s: number) => (sunk ? smooth(Math.min(s - sunk.from, sunk.to - s), -SHORE, 20) : 0);
+    const floored = room && room.kind !== 'lava' && !(sunk && Math.min(wet(from), wet(to)) < 1);
+    if (floored) {
+      const boards = room.kind === 'temple', plain = new THREE.Color(boards ? '#f2dcc8' : '#2f7fb4').multiplyScalar(0.5);
+      plain.setRGB(Math.sqrt(plain.r), Math.sqrt(plain.g), Math.sqrt(plain.b));
+      group.add(this.strip(from, to, fine, sunk ? (s) => lay(s).map(([d, y]) => [d, y + 0.012] as const) : lay, stuff.baked.flow, { pits, tint: (s, d) => dirt.copy(plain).multiplyScalar(0.96 + 0.06 * noise(s * 0.2, d * 0.4)), flow: (s, d) => (boards ? [d, s - room.from, 0.5 * Math.exp(-Math.min(room.to - s, s - room.from) / 22) * Math.exp(-((d / 9) ** 2)), FLOW.boards] : [0, 0, 1.4, FLOW.sea]) }));
+    }
+    const pure = (...of: Region[]) => Math.min(trip.much(from, ...of), trip.much(to, ...of)) > 0.99;
+    if (!floored && !(pure('star') && !pits.length)) group.add(this.strip(from, to, fine, lay, stuff.asphalt, {
       pits,
       tint: (s, d, i) => this.shade(this.place(s, d, 0, spot).x, -spot.z, trees, white.clone().lerp(edging(s), Math.max(0.94 * (1 - smooth(near(s, d) + noise(s * 0.9, d * 0.9) * 2.6 + noise(s * 3.1, d * 3.1) - 1.7, -0.6, 2.1)), 1 - smooth(Math.min(i, lines.length - 1 - i) * (pits.length ? 0.5 : 1) + noise(s * 0.5, i) * 2 - 1, 0, 1.6), 0) * 0.9).multiplyScalar((0.94 + 0.12 * noise(s * 0.12, d * 0.3)) * under(s, d))),
     }));
+    if (sunk && !floored) {
+      const blue = new THREE.Color('#2f7fb4').multiplyScalar(0.5);
+      blue.setRGB(Math.sqrt(blue.r), Math.sqrt(blue.g), Math.sqrt(blue.b));
+      group.add(this.strip(from, to, fine, (s) => lay(s).map(([d, y]) => [d, y + 0.012] as const), stuff.baked.veil, { pits, tint: () => blue, flow: (s) => [0, 0, 1.4 * wet(s), FLOW.shore] }));
+    }
+    const starry = trip.much(from, 'star') + trip.much(to, 'star') > 0;
+    if (starry) {
+      const plain = new THREE.Color('#5a5e78');
+      group.add(this.strip(from, to, fine, (s) => lay(s).map(([d, y]) => [d, y + 0.012] as const), stuff.baked.veil, { pits, tint: () => plain, flow: (s, d) => [d - (left(s) + road.edges(s)[1]) / 2, s, trip.much(s, 'star'), FLOW.star + (road.edges(s)[1] - left(s) > ROAD_HALF * 2 + 2 ? 0.4 : 0)] }));
+    }
     const stand = (thing: THREE.Object3D, s: number, d: number, y = 0, turn = 0) => {
       this.place(s, d, y, thing.position);
       const lean = Math.atan((road.y(s + 2) - road.y(s - 2)) / 4);
@@ -610,29 +690,43 @@ export class World {
       bridge(span, this, site, stuff.works);
       return finish();
     }
+    if (room) {
+      const more = halls[room.kind](room, this, site, stuff.works, stuff.baked);
+      this.plant(group, more, from, random);
+      for (const x of road.ramps) if (x.s >= from && x.s < to) stand(props.ramp(), x.s, x.x);
+      for (const b of road.blocks) if (b.s >= from && b.s < to) this.obstacle(b, stand, group, random);
+      return finish();
+    }
+    const empty = pure(...VOID);
+    const dress = (what: typeof STREETS | typeof OPEN) => {
+      for (const [region, build] of Object.entries(what) as [Region, NonNullable<(typeof STREETS)['torii']>][]) if (trip.much(from, region) + trip.much(to, region) > 0) this.plant(group, build(this, site, stuff.works, stuff.baked, { much: (s) => trip.much(s, region), left, meet: m, both: !!both }), from, random, region);
+    };
     // Banks, finer than the hills they run into
     const banks = [[-1.5, -2, -2.7, -3.6, -4.8, -6.4, -8.4, -10.8, -13.4], [1.25, 1.7, 2.4, 3.4, 4.8, 6.4, 8.4, 10.8, 13.4]];
-    for (const outs of banks) {
+    if (!empty) for (const outs of banks) {
       const { mesh } = this.sheet(CHUNK / 2, outs.length - 1, (i, j) => {
         const s = from + i * 2;
         const out = outs[clamp(j, 0, outs.length - 1)]! + (j < 0 ? 0.3 : j >= outs.length ? 1 : 0) * -Math.sign(outs[0]!) * (j < 0 ? 1 : -1);
         const [lo, hi] = [left(s), road.edges(s)[1]];
-        const d = out < 0 ? lo + out : hi + out;
+        // With no wall it comes right up to the road
+        const d = (out < 0 ? lo + out : hi + out) + (out < 0 && j < 1 ? 0.45 * trip.much(s, ...BARE) : 0);
         const p = road.at(s);
         return { x: p.x + Math.cos(p.h) * d, z: p.z - Math.sin(p.h) * d, s, d };
       }, (_i, j) => (j === outs.length - 1 ? 0.5 : 0), () => true, trees, outs[0]! > 0 ? pits : []);
       group.add(mesh);
     }
 
-    group.add(this.strip(from, to, 3, (s) => {
+    if (!empty) group.add(this.strip(from, to, 3, (s) => {
       const lo = left(s);
       const wall = high?.(s) ?? this.lie(s).wall;
       return [[lo - 1.1, -0.3], [lo - 1.15 - wall * 0.055, wall - 0.1]];
     }, stuff.joint));
-    const [plain, fine] = [this.wall(from, stuff.walls.plain, line, high), this.wall(from, stuff.walls.fine, line, high)];
-    roles.set(plain, 'plain').set(fine, 'fine');
-    const town = Math.min(trip.much(from, 'village'), trip.much(to, 'village')) > 0.9;
-    if (!town) group.add(plain, fine);
+        const town = Math.min(trip.much(from, ...BARE), trip.much(to, ...BARE)) > 0.9;
+    if (!town) {
+      const [plain, fine] = [this.wall(from, stuff.walls.plain, line, high), this.wall(from, stuff.walls.fine, line, high)];
+      roles.set(plain, 'plain').set(fine, 'fine');
+      group.add(plain, fine);
+    }
 
     // The rail along the drop, gone where the road is
     const rail = (s: number) => road.edges(s)[1] + 0.75;
@@ -644,7 +738,7 @@ export class World {
     for (let i = 0; i < CHUNK / 4; i++) posts.setMatrixAt(i, new THREE.Matrix4().setPosition(this.place(from + i * 4, rail(from + i * 4) + 0.12, near(from + i * 4, rail(from + i * 4)) < 0.5 ? -9 : 0.36)));
     if (!town) group.add(beam, posts);
 
-    this.lawn(from, group, roles, random, inHole, trees);
+    this.lawn(from, group, roles, random, inHole, trees, empty);
 
     const row = this.row(k), low: Plant[] = [];
     const put = (s: number, d: number, size: number, tones: Plant['tones']) => {
@@ -654,11 +748,12 @@ export class World {
       low.push({ x: v.x, y: y - 0.05, z: v.z, size, turn: random() * 7, tones, leaf: FLORA[region].leaf, snow: trip.much(s, 'snow') });
     };
     let region: Region = 'maple';
-    for (let s = from; s < to; s += 2 + random() * 4) {
+    if (!empty) for (let s = from; s < to; s += 2 + random() * 4) {
       const land = trip.region(s);
       region = random() < land.t ? land.b : land.a;
       const { bushes } = FLORA[region];
-      const tones = bushes[bushes.length > 2 && random() < 0.4 ? 2 + Math.floor(random() * 4) : Math.floor(random() * 2)]!;
+      if (!bushes.length) continue;
+      const tones = bushes[bushes.length > 2 && random() < 0.4 ? 2 + Math.floor(random() * (bushes.length - 2)) : Math.floor(random() * 2)]!;
       if (random() < 0.7) put(s, road.edges(s)[0] - 1.65 - random() * 0.9, 0.4 + random() * 0.45, tones);
       if (random() < 0.5) put(s, road.edges(s)[1] + 2.2 + random() * 9, 0.4 + random() * 0.5, tones);
     }
@@ -672,7 +767,7 @@ export class World {
     // Signs stand on top of the wall, or behind the rail and clear above it.
     const post = (thing: THREE.Object3D, s: number, side: number, turn = 0) => stand(thing, s, side < 0 ? road.edges(s)[0] - 2 : road.edges(s)[1] + 1.55, side < 0 ? this.lie(s).wall - 0.1 : 0, turn);
     for (let s = Math.ceil(from / 32) * 32; s < to; s += 32) {
-      if (trip.much(s, 'village') > 0.5 || near(s, road.edges(s)[1] + 2.1) < 1.6) continue;
+      if (trip.much(s, ...BARE) > 0.5 || near(s, road.edges(s)[1] + 2.1) < 1.6) continue;
       stand(stuff.lantern.clone(), s, road.edges(s)[1] + 2.1, -0.15);
       const v = this.place(s - 0.7, road.edges(s)[1] + 1.95, 1.4);
       glow.disc(v, 1.7, '#ffe2a0', 1, true);
@@ -685,6 +780,8 @@ export class World {
       const f = FLORA[trip.region(from).a];
       this.plant(group, { near: [], bush: [], far: coast(this, site, stuff.works, (s) => trip.sea(s), [...f.rock, f.grass[0]]) }, from, random);
     }
+    dress(STREETS);
+    dress(OPEN);
     const drop = trip.within(from + CHUNK, 'fall') ?? trip.within(from + CHUNK / 2, 'fall') ?? trip.within(from, 'fall');
     if (drop && mine(drop.s)) this.plant(group, fall(drop, this, site, stuff.works), from, random);
     for (const b of road.corners) {
@@ -715,7 +812,8 @@ export class World {
       [a, b] = [Math.max(a, from), Math.min(b, to)];
       if (b - a > 0.3) group.add(this.strip(a, b, Math.min(2, b - a), (s) => [[d(s) - half, 0.05 + up(s)], [d(s) + half, 0.05 + up(s)]], material, { skip: (s, d) => noise(s * 1.7, d) > 0.95 }));
     };
-    const village = this.trip.much(from + CHUNK / 2, 'village') > 0.5;
+    const village = this.trip.much(from + CHUNK / 2, ...BARE) > 0.5;
+    const empty = Math.min(this.trip.much(from, ...VOID), this.trip.much(to, ...VOID)) > 0.99;
     for (const [a, b] of [[m.from - SEEN, m.from - PAINT], [m.to + PAINT, m.to + SEEN]] as const) {
       const [p, q] = [Math.max(a, from), Math.min(b, to)];
       if (q - p < 0.5) continue;
@@ -726,11 +824,12 @@ export class World {
           return this.shade(this.place(s, d, 0, spot).x, -spot.z, trees, white.clone().lerp(dirt.copy(GROUND[a].dirt).lerp(GROUND[b].dirt, t), i < 2 || i > 8 ? 0.85 : 0)).clone();
         },
       }));
+      if (this.trip.much(p, 'star') + this.trip.much(q, 'star') > 0) group.add(this.strip(p, q, 2, (s) => f.map((k) => [lerp(near(s) - OTHER - 1.2, near(s) + 1.2, k), 0.032 + rise(s)] as const), stuff.baked.veil, { tint: () => new THREE.Color('#5a5e78'), flow: (s, d) => [d - near(s) + OTHER / 2, s, this.trip.much(s, 'star'), FLOW.star] }));
       line((s) => near(s) - 0.22, 0.09, a, b, rise);
       line((s) => near(s) - OTHER + 0.22, 0.09, a, b, rise);
       // Fine ground either side of it
       const outs = [[-1.3, -2, -2.7, -3.6, -4.8, -6.4, -8.4, -10.8, -13.4], [1, 1.7, 2.4, 3.4, 4.8, 6.4, 8.4]];
-      if (from < m.from - PAINT - 1 || to > m.to + PAINT + 1) for (const list of outs) {
+      if (!empty && (from < m.from - PAINT - 1 || to > m.to + PAINT + 1)) for (const list of outs) {
         const { mesh } = this.sheet(CHUNK / 2, list.length - 1, (i, j) => {
           const s = from + i * 2;
           const o = list[clamp(j, 0, list.length - 1)]! + (j < 0 ? 0.3 : j >= list.length ? 1 : 0) * -Math.sign(list[0]!) * (j < 0 ? 1 : -1);
@@ -778,9 +877,9 @@ export class World {
   }
 
   /** Puts in what grows on and round something that's built, as whatever grows here. */
-  private plant(group: THREE.Group, more: { near: Plant[]; far: Plant[]; bush: Plant[] }, from: number, random: () => number) {
+  private plant(group: THREE.Group, more: { near: Plant[]; far: Plant[]; bush: Plant[] }, from: number, random: () => number, as?: Region) {
     const { a, b, t } = this.trip.region(from + CHUNK / 2);
-    const [f, snow] = [FLORA[t > 0.5 ? b : a], this.trip.much(from + CHUNK / 2, 'snow')];
+    const [f, snow] = [FLORA[as ?? (t > 0.5 ? b : a)], this.trip.much(from + CHUNK / 2, 'snow')];
     for (const p of [...more.near, ...more.far]) [p.tones, p.leaf, p.snow] = [f.trees[Math.floor(random() * 5)]!, f.leaf, snow];
     for (const p of more.bush) [p.tones, p.leaf, p.snow] = [f.bushes[Math.floor(random() * f.bushes.length)]!, f.leaf, snow];
     const { grow } = this;
@@ -793,7 +892,7 @@ export class World {
   private whiten(group: THREE.Group, roles: Job['roles'], much: number) {
     if (much < 0.05) return;
     const { earth, asphalt, glow, works } = this.stuff;
-    const not = new Set<unknown>([earth, asphalt, glow, works.bright, works.plain, works.water, works.mist, works.foam, works.tunnel.lining, works.tunnel.road, works.tunnel.plain, works.gallery.road, works.gallery.plain]);
+    const not = new Set<unknown>([earth, asphalt, glow, works.bright, works.plain, works.water, works.mist, works.foam, works.tunnel.lining, works.tunnel.road, works.tunnel.plain, works.gallery.road, works.gallery.plain, ...Object.values(this.stuff.baked)]);
     const white = new THREE.Color('#e6effb'), c = new THREE.Color();
     for (const o of [...group.children]) {
       if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o.userData.template || not.has(o.material)) continue;
@@ -848,7 +947,13 @@ export class World {
       const v = this.place(s, d, y);
       return { x: v.x, y: v.y, z: v.z, size, turn: random() * 7, tones, leaf: flora.leaf, snow: this.trip.much(b.s, 'snow') };
     };
+    const inner = this.trip.within(b.s, ...HALLS), where = inner ? (inner.kind as Hall) : land.t > 0.5 ? land.b : land.a;
     if (b.kind === 'fallen') {
+      const thing = where === 'islands' ? null : toppled(where, to - from, b.s);
+      if (thing) {
+        thing.scale(1, 1.75, 1.75);
+        return void stand(new THREE.Mesh(thing, this.stuff.works.solid), b.s, (from + to) / 2);
+      }
       stand(props.fallen(to - from, Math.floor(b.s) % 97), b.s, (from + to) / 2);
       // Its top, all in leaf, reaches as far as the line and no further
       group.add(grow.crown('bush', Array.from({ length: 13 }, (_, i) => {
@@ -858,6 +963,8 @@ export class World {
       return;
     }
     const roots = b.from < -ROAD_HALF + 0.1 ? -1 : 1;
+    const thing = toppled(where, to - from, b.s);
+    if (thing) return void stand(new THREE.Mesh(thing, this.stuff.works.solid), b.s, (from + to) / 2);
     // Its roots are still on the bank it came from
     const [a, z] = [from - (roots < 0 ? 0.8 : 0), to + (roots > 0 ? 1.4 : 0)];
     stand(props.log(z - a, roots, b.s), b.s, (a + z) / 2);
@@ -881,8 +988,9 @@ export class World {
   }
 
   /** Grass and fallen leaves, thickest where one thing meets another. */
-  private lawn(from: number, group: THREE.Group, roles: Job['roles'], random: () => number, inHole: (s: number, d: number) => boolean, trees: Plant[]) {
+  private lawn(from: number, group: THREE.Group, roles: Job['roles'], random: () => number, inHole: (s: number, d: number) => boolean, trees: Plant[], empty: boolean) {
     const { road, grow } = this;
+    const lush = (s: number) => { const { a, b, t } = this.trip.region(s); return lerp(FLORA[a].lush ?? 1, FLORA[b].lush ?? 1, t); };
     const up = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3(), v = new THREE.Vector3(), size = new THREE.Vector3();
     const [q, spin, m, color] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Matrix4(), new THREE.Color()];
     const make = (shape: THREE.BufferGeometry, material: THREE.Material, max: number) => {
@@ -895,7 +1003,7 @@ export class World {
       roles.set(mesh, 'thin');
       if (count) group.add(mesh);
     };
-    for (const shape of grow.tufts) {
+    if (!empty) for (const shape of grow.tufts) {
       const mesh = make(shape, grow.grass, TUFTS);
       let count = 0;
       for (let i = 0; i < TUFTS; i++) {
@@ -907,7 +1015,7 @@ export class World {
         this.place(s, d, 0, v);
         const thick = fbm(v.x * 0.3, -v.z * 0.3, 2);
         // It thins to nothing instead of stopping
-        const full = smooth(thick, 0.24, 0.6) * (1 - 0.55 * this.trip.much(s, 'snow'));
+        const full = smooth(thick, 0.24, 0.6) * (1 - 0.55 * this.trip.much(s, 'snow')) * lush(s);
         if (full < 0.12 || road.apart(s, d, 0.9)) continue;
         const y = this.height(s, d, v.x, -v.z);
         const [a, b] = [this.height(s, d, v.x + 0.6, -v.z) - y, this.height(s, d, v.x, -v.z + 0.6) - y];
@@ -937,7 +1045,7 @@ export class World {
         const f = random() ** 1.8;
         // Heaped against the wall, blown along the kerb, scattered over the road and the grass
         const d = where < 0.5 ? lo - 0.85 + f * (0.4 + deep * 1.6) : where < 0.78 ? hi + 1.5 - f * (0.6 + deep * 1.7) : lo + random() * (hi - lo);
-        if (inHole(s, d)) continue;
+        if (inHole(s, d) || (empty && (where < 0.78 || i % 3))) continue;
         const heap = where < 0.5 ? (1 - f) ** 2 * deep * 0.45 * random() : 0;
         this.place(s, d, 0.05 + heap, v);
         q.setFromEuler(euler.set(-Math.PI / 2 + (random() - 0.5) * 0.9, (random() - 0.5) * 0.9, random() * 7, 'YXZ'));
@@ -957,7 +1065,7 @@ export class World {
       const { trip } = this;
       this.sited += 210 + wave(s, 50, 8) * 130;
       // Not where there's no ground for one, or something else to look at
-      if (trip.much(s, 'village', 'bigsur') > 0 || (far && trip.sea(s) > 0) || trip.span('bridge', s, 90) > 0 || trip.span('tunnel', s, 40) > 0 || trip.span('gallery', s, 40) > 0 || (!far && trip.span('fall', s, 60) > 0) || (far && trip.marks.some((m) => m.kind === 'train' && s > m.from - 60 && s < m.to + 60))) continue;
+      if (trip.much(s, 'bigsur', ...BARE.filter((r) => r !== 'torii')) > 0 || HALLS.some((k) => trip.span(k, s, 90) > 0) || (far && trip.sea(s) > 0) || trip.span('bridge', s, 90) > 0 || trip.span('tunnel', s, 40) > 0 || trip.span('gallery', s, 40) > 0 || (!far && trip.span('fall', s, 60) > 0) || (far && trip.marks.some((m) => m.kind === 'train' && s > m.from - 60 && s < m.to + 60))) continue;
       if (!far && [-60, 0, 60].some((o) => this.road.meet(s + o))) continue;
       const [lo, hi] = this.road.edges(s);
       const d = far ? hi + 122 : lo - 44;
@@ -1030,8 +1138,13 @@ export class World {
       if (far < least) [best, key, least] = [job, k, far];
     }
     if (!best) return null;
-    best.make();
     this.jobs.set(key, null);
+    try {
+      best.make();
+    } catch (e) {
+      // Better a gap in the land than none from here on
+      console.error(e);
+    }
     const { at, group, roles } = best;
     return { key, at, group, role: (o: THREE.Object3D) => roles.get(o) };
   }

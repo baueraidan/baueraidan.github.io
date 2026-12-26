@@ -1,0 +1,220 @@
+import * as THREE from 'three';
+import { LANE, ROAD_HALF } from '../game';
+import { BEAMS, beams, clamp, grain, Kit, MELT, share, smooth, wind } from './kit';
+
+/** What the great halls and the night streets are made of: colour that already holds its light, worked out once where
+ * the land's made. A lamp costs nothing to draw that way, however many there are. */
+
+/** Light up to twice as bright as white, kept as its square root so there's enough of it in the dark. */
+const [PACK, UNPACK] = [(v: number) => Math.sqrt(clamp(v * 0.5, 0, 1)), 'color.rgb*color.rgb*2.'];
+const HEAD = 'uniform sampler2D grain; uniform float wind;';
+const uniforms = () => ({ grain: { value: grain() }, wind, ...beams });
+
+/** What `kind` of moving or patterned thing a flow is. */
+export const FLOW = { lava: 1, sea: 3, shore: 3.3, star: 4, windows: 5, boards: 6, squares: 7, paper: 8 } as const;
+
+export function bakeds() {
+  const solid = share(new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms: uniforms(),
+    vertexShader: `attribute vec4 color; varying vec3 c, w, n; varying float far; void main(){ c=${UNPACK}; w=position; n=normal; vec4 p=viewMatrix*vec4(w,1.); far=length(p.xyz); gl_Position=projectionMatrix*p; }`,
+    fragmentShader: `${HEAD} varying vec3 c, w, n; varying float far; ${BEAMS}
+      void main(){ ${MELT}
+        vec2 f=vec2(w.x+w.y*.8, w.z-w.y*1.3); float g=texture2D(grain,f*.085).r, h=texture2D(grain,f*.017).g;
+        vec3 k=c*(.72+.4*g+.24*h); if(lampAt.w>0.) k+=c*beams(w,normalize(n))*.5;
+        gl_FragColor=vec4(k,1.);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  // `flow` is where on it: across and along, how much there is of whatever it is, and which kind
+  const flowing = (options: THREE.ShaderMaterialParameters) => new THREE.ShaderMaterial({
+    ...options,
+    side: THREE.DoubleSide, uniforms: uniforms(),
+    vertexShader: `attribute vec4 color, flow; varying vec3 c, w, n; varying vec4 f; varying float far; void main(){ c=${UNPACK}; f=flow; w=position; n=normal; vec4 p=viewMatrix*vec4(w,1.); far=length(p.xyz); gl_Position=projectionMatrix*p; }`,
+    fragmentShader: `${HEAD} varying vec3 c, w, n; varying vec4 f; varying float far; ${BEAMS}
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5); }
+      float speck(vec2 p,float k){ vec2 i=floor(p), q=fract(p)-.5; float h=hash(i); vec2 o=(vec2(h,fract(h*57.3))-.5)*.7; return h>k?smoothstep(.17,.0,length(q-o)):0.; }
+      float line(float x,float at,float wide){ float e=fwidth(x)*.8; return 1.-smoothstep(wide-e,wide+e,abs(x-at)); }
+      void main(){ ${MELT}
+        vec2 v=vec2(w.x+w.y*.8, w.z-w.y*1.3); float g=texture2D(grain,v*.085).r, h=texture2D(grain,v*.017).g;
+        vec3 k=c*(.72+.4*g+.24*h); bool lit=true; float thick=1.;
+        if(f.w<2.5){
+          // Rock where there's none, and as it comes in: a glow under the crust, then all alight. It runs down the walls and on along the floor.
+          float down=f.w-1.;
+          vec2 p=vec2(f.x*.05,f.y*.03), q=vec2(f.x*.019,f.y*.012); vec2 off=(texture2D(grain,q*1.7).rg-.5)*.28;
+          float still=texture2D(grain,p+off+vec2(0.,wind*.006)).b, b=texture2D(grain,q+off*.6).g, fine=texture2D(grain,p*2.7+off).r;
+          float run=texture2D(grain,vec2(f.y*.075,f.x*.02+wind*.05)).b*.55+texture2D(grain,vec2(f.y*.17+.4,f.x*.034+wind*.1)).r*.45;
+          float edge=f.z+(texture2D(grain,vec2(f.x*.09,f.y*.09)).r-.5)*.34;
+          float on=smoothstep(.36,.6,edge);
+          float crust=1.-smoothstep(.0,.2,abs(still-.5)+(b-.42)*.5)+.16*(fine-.5);
+          float heat=mix(crust*.92+.1,.36+(run-.3)*1.15,down); heat=mix(heat,max(heat,.62),(1.-smoothstep(.58,.8,edge))*.8);
+          vec3 hot=mix(vec3(.13,.012,.02),vec3(.82,.07,.01),smoothstep(.0,.35,heat)); hot=mix(hot,vec3(1.,.33,.02),smoothstep(.3,.62,heat)); hot=mix(hot,vec3(1.,.8,.28),smoothstep(.62,1.02,heat));
+          k=mix(k+vec3(1.,.2,.02)*smoothstep(.02,.42,edge)*.5*(1.-on),hot*1.08,on); lit=on<.5;
+        } else if(f.w<3.5){
+          // Light through the waves, dancing over whatever's under them
+          float net=0.; vec2 q=w.xz*.42; for(int i=0;i<3;i++){ float t=wind*.6+float(i)*2.; q+=vec2(sin(q.y*1.3+t),cos(q.x*1.1-t)); net+=1./length(vec2(sin(q.x+t*.3),cos(q.y+t*.2))*5.+.3); }
+          net=smoothstep(.5,1.6,net)*(1.-smoothstep(60.,130.,far)); k=k*(.86+.5*net)+vec3(.08,.2,.19)*net*min(f.z,1.4); if(f.w>3.2) thick=smoothstep(0.,1.,f.z+(h-.5)*.7*(1.-smoothstep(.7,1.,f.z)));
+        } else if(f.w<4.5){
+          // Glass over a stream of stars, bright along its edges
+          float x=f.x, e=abs(x)/(${(ROAD_HALF + 0.75).toFixed(2)}+step(4.2,f.w)*4.); float a=texture2D(grain,vec2(x*.035,f.y*.0045)).g, b=texture2D(grain,vec2(x*.09+a*.2,f.y*.011)).b;
+          vec3 s=mix(vec3(.05,.055,.27),vec3(.24,.12,.55),smoothstep(.3,.7,a)); s=mix(s,vec3(.1,.38,.72),smoothstep(.5,.85,b)*.75)+vec3(1.,.5,.75)*smoothstep(.62,.9,a)*.35;
+          s+=vec3(.95,.95,1.)*(speck(vec2(x*1.5,f.y*.85),.62)+speck(vec2(x*3.1+7.,f.y*1.9),.7)*.7*smoothstep(90.,20.,far));
+          s+=mix(vec3(.55,.85,1.),vec3(1.,.8,.95),.5+.5*sin(f.y*.03))*(smoothstep(.86,1.,e)*.9+smoothstep(.45,1.,e)*.14);
+          k=s; thick=smoothstep(0.,1.,f.z); lit=true;
+        } else if(f.w<5.5){
+          // Windows, lit here and there, each floor much like itself. They're set back in the wall, with a room behind
+          vec3 nn=normalize(n), eye=normalize(w-cameraPosition), tan1=normalize(vec3(nn.z,0.,-nn.x)+1e-5); float into=max(-dot(eye,nn),.16);
+          vec2 slant=vec2(dot(eye,tan1),eye.y)/into; float soft=clamp(max(fwidth(f.x),fwidth(f.y))*1.3,0.,1.), deep=1.-soft;
+          vec2 q=fract(f.xy), i=floor(f.xy); float r=hash(i+f.z*17.), row=hash(vec2(i.y,f.z*31.)), kind=fract(f.z*7.13);
+          vec2 pane=kind>.5?vec2(.06,.2):vec2(.17,.17); float on=step(r,row<.2?.88:.34)*step(1.,i.y+1.);
+          vec2 e=soft*.2+vec2(.02), a1=smoothstep(pane-e,pane+e,q)*smoothstep(pane-e,pane+e,1.-q); float open=a1.x*a1.y;
+          // The glass, a little way in: what's in front of it is the side of the opening
+          vec2 g1=q+clamp(slant*vec2(.13,.1),-.3,.3)*deep, a2=smoothstep(pane-e,pane+e,g1)*smoothstep(pane-e,pane+e,1.-g1); float glassy=a2.x*a2.y;
+          // The room: its back wall further in, its ceiling light, whatever's stood in it
+          vec2 room=clamp((q+slant*vec2(.5,.38)*deep-.5)/(1.-pane*.6)+.5,0.,1.); float back=smoothstep(0.,.12,room.x)*smoothstep(1.,.88,room.x), id=hash(i*3.1+f.z);
+          vec3 a=kind<.25?vec3(1.,.72,.34):kind<.5?vec3(1.,.46,.72):kind<.75?vec3(.36,.8,1.):vec3(1.,.8,.5); a=mix(a,vec3(1.,.93,.8),id*.55);
+          vec3 inside=a*(.35+.75*room.y)*(.6+.4*back)*(1.-.55*step(room.y,.1+.3*hash(i+9.))*step(abs(room.x-.3-.4*id),.16)*deep);
+          vec3 dark=c*.34+vec3(.10,.07,.26)*pow(1.-into,2.)*1.6+a*.02;
+          vec3 pane1=mix(dark,inside*(.55+.6*hash(i*1.7)),on), side=c*(slant.y>0.&&g1.y>1.-pane.y?.4:.62)+a*on*.22;
+          // A lip under each floor catches the light from the street, and shades what's beneath
+          float lip=smoothstep(.1,.05,q.y)*deep, shade=1.-.3*smoothstep(.8,1.,q.y)*deep;
+          k=k*shade*(1.+.5*lip); k=mix(k,mix(side,pane1,glassy),open); k=mix(k,c*.8+a*(row<.2?.26:.12),soft*.7);
+        } else if(f.w<6.5){
+          // Polished boards, with the lamps and the way out in them again
+          float col=floor(f.x/.82), at=f.y+hash(vec2(col,3.))*7., len=floor(at/7.); float id=hash(vec2(col,len));
+          float grainy=texture2D(grain,vec2(f.x*1.7+id*9.,f.y*.06)).r;
+          vec3 wood=mix(vec3(.2,.055,.022),vec3(.36,.12,.05),id)*(.75+.5*grainy)*(1.-.6*max(line(fract(f.x/.82)*.82,0.,.018),line(mod(at,7.),0.,.03)));
+          float up=clamp(-normalize(w-cameraPosition).y,.04,1.), along=mod(f.y,12.)-6.; float sh=0.; for(int i=0;i<2;i++){ float dy=(f.x-(i==0?-5.2:5.2))/(.9+.5*g); sh+=exp(-dy*dy)*(.3+.7*exp(-along*along/7.)); }
+          float post=0.; for(int i=0;i<2;i++){ float dy=(f.x-(i==0?-9.4:9.4)); post+=exp(-dy*dy*.6)*exp(-along*along*.0+-pow(abs(along)-6.,2.)*.35); }
+          k=wood*c*1.9+vec3(1.,.62,.26)*sh*.3*(1.-up*.6)*(.6+.8*g)+vec3(.5,.07,.03)*post*.4+vec3(1.,.86,.6)*f.z*(1.-up)*(.4+.6*g);
+        } else if(f.w<7.5){
+          // Flowers in gold rings, each on its own colour
+          vec2 q=fract(f.xy)-.5, i=floor(f.xy); float r=hash(i), a=atan(q.y,q.x)+r*6., d=length(q); vec3 b=r<.25?vec3(.03,.1,.13):r<.5?vec3(.3,.03,.02):r<.75?vec3(.03,.06,.23):vec3(.04,.17,.08);
+          float leaf=smoothstep(.0,.05,.17+.09*cos(a*8.)-d); vec3 bloom=mix(vec3(1.,.66,.7),vec3(1.,.86,.55),hash(i+4.)); b=mix(b,bloom,leaf*.85); b=mix(b,vec3(.85,.45,.1),smoothstep(.02,.0,abs(d-.36)-.012)+smoothstep(.06,.04,d)); b=mix(b,vec3(.32,.03,.015),smoothstep(.44,.45,max(abs(q.x),abs(q.y))));
+          k=b*c*(.8+.4*g);
+        } else {
+          // Paper, with the day behind it, in a lattice
+          vec2 q=f.xy; vec3 p=mix(vec3(1.,.66,.3),vec3(1.,.88,.6),smoothstep(-.2,1.,f.z))*(.86+.28*h); p*=1.-.25*smoothstep(.56,.74,texture2D(grain,vec2(q.x*.09,q.y*.03)).b);
+          float bars=max(line(fract(q.x),.5,.035),line(fract(q.y),.5,.035))*smoothstep(1.2,.3,fwidth(q.x)+fwidth(q.y)); k=mix(p,vec3(.07,.018,.008),bars*.95);
+        }
+        if(lit&&lampAt.w>0.) k+=c*beams(w,normalize(n))*.5;
+        gl_FragColor=vec4(k,thick);
+        #include <colorspace_fragment>
+      }`,
+  });
+  // Not blending makes it one program with the next
+  const flow = share(flowing({ blending: THREE.NoBlending }));
+  /** The same, thinning to nothing over whatever it's laid on. */
+  const veil = share(Object.assign(flowing({ transparent: true, depthWrite: false, forceSinglePass: true }), { userData: { order: 0 } }));
+  const glass = share(Object.assign(new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true,
+    vertexShader: 'varying vec3 n, e, w; varying float far; void main(){ vec3 nn=normal; n=mat3(viewMatrix)*nn; w=position; vec4 p=viewMatrix*vec4(position,1.); e=-p.xyz; far=length(e); gl_Position=projectionMatrix*p; }',
+    fragmentShader: `varying vec3 n, e, w; varying float far; void main(){ ${MELT} float f=1.-abs(dot(normalize(n),normalize(e))); float a=fract(w.z*.021+w.y*.05), s=smoothstep(.35,.5,a)*smoothstep(.66,.5,a); gl_FragColor=vec4(vec3(.75,.97,1.),.03+.24*f*f*f+.07*s);
+      #include <colorspace_fragment>
+      }`,
+  }), { userData: { order: 2 } }));
+  /** Whatever swims, each in its own colour. `swim` is how it goes: how far round its circle it is to begin with, how fast, how wide a circle, how hard it beats its tail. */
+  const fish = share(Object.assign(new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms: uniforms(),
+    vertexShader: `attribute vec4 color; attribute vec3 body; uniform float wind; varying vec3 c; varying float far;
+      void main(){ vec4 m=instanceMatrix[3]; vec3 q=position; float big=length(instanceMatrix[0].xyz), t=wind*(5.5/(.6+big*.9))+m.x*1.7+m.z*.9;
+        // From nose to tail, more and more: fish from side to side, whales up and down
+        float wave=sin(t-body.x*2.6)*body.x*body.x*body.y; q.x+=wave*step(body.z,.5); q.y+=wave*step(.5,body.z);
+        vec3 ahead=-instanceMatrix[2].xyz/big;
+        // On the way it's facing, and round again, too small to see as it starts over
+        float whale=step(.5,body.z), run=mix(44.,90.,whale), s=fract(wind*mix(.05+fract(m.x*.37)*.03,.05,whale)+fract(m.z*.13+m.x*.071))-.5;
+        q*=smoothstep(.5,.4,abs(s)); vec4 p=instanceMatrix*vec4(q,1.); p.xyz+=ahead*s*run+vec3(0.,sin(wind*.5+m.x)*.35,0.);
+        vec4 v=viewMatrix*p; far=length(v.xyz); vec3 nn=normal, n=normalize(mat3(instanceMatrix)*nn);
+        c=${UNPACK}*instanceColor*mix(vec3(.38,.6,.85),vec3(1.,1.2,1.12),n.y*.5+.5); gl_Position=projectionMatrix*v; }`,
+    fragmentShader: `varying vec3 c; varying float far; void main(){ ${MELT} gl_FragColor=vec4(c,1.);
+      #include <colorspace_fragment>
+      }`,
+  }), { userData: { many: true, only: true } }));
+  return { solid, flow, veil, glass, fish };
+}
+export type Bakeds = ReturnType<typeof bakeds>;
+
+export type Lamp = { p: THREE.Vector3; c: THREE.Color; r: number };
+type Ambient = (n: THREE.Vector3, p: THREE.Vector3) => THREE.Color;
+/** Lights the colours of a shape by these, once and for all, and packs them. */
+export function bake(g: THREE.BufferGeometry, lamps: Lamp[], ambient: Ambient | THREE.Color, wrap = 0.35) {
+  const p = g.attributes.position!, n = g.attributes.normal!, c = g.attributes.color!;
+  const [a, b] = [new THREE.Vector3(), new THREE.Vector3()], sum = new THREE.Color();
+  const list = c.array as Float32Array;
+  for (let i = 0; i < p.count; i++) {
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(n, i);
+    sum.copy(typeof ambient === 'function' ? ambient(b, a) : ambient);
+    for (const q of lamps) {
+      const [x, y, z] = [q.p.x - a.x, q.p.y - a.y, q.p.z - a.z];
+      const f2 = x * x + y * y + z * z;
+      if (f2 > q.r * q.r * 30) continue;
+      const f = Math.sqrt(f2), face = clamp(((x * b.x + y * b.y + z * b.z) / f + wrap) / (1 + wrap), 0, 1);
+      const e = (smooth(face, 0, 0.8) * 0.75 + face * 0.25) / (1 + f2 / (q.r * q.r));
+      sum.r += q.c.r * e;
+      sum.g += q.c.g * e;
+      sum.b += q.c.b * e;
+    }
+    list[i * 3] = PACK(list[i * 3]! * sum.r);
+    list[i * 3 + 1] = PACK(list[i * 3 + 1]! * sum.g);
+    list[i * 3 + 2] = PACK(list[i * 3 + 2]! * sum.b);
+  }
+  return g;
+}
+const PLAIN = new THREE.Color(1, 1, 1);
+/** Colour as it is, by its own light. */
+export const glowing = (g: THREE.BufferGeometry, bright = 1.1) => bake(g, [], PLAIN.clone().multiplyScalar(bright));
+
+/** A grid along the road, for a wall, a floor or a roof. Its corners are along, across and above the road. */
+export type Weave = { rows: number; cols: number; at: (i: number, j: number) => readonly [s: number, d: number, y: number]; tone: (s: number, d: number, y: number, n: THREE.Vector3, i: number, j: number) => THREE.Color; flow?: (s: number, d: number, y: number, i: number, j: number) => readonly [number, number, number, number]; keep?: (i: number, j: number) => boolean; /** a point its faces look towards */ to?: (s: number) => THREE.Vector3 };
+export function weave(place: (s: number, d: number, y: number, out?: THREE.Vector3) => THREE.Vector3, w: Weave) {
+  const { rows, cols, at, tone, flow, keep, to } = w, wide = cols + 1;
+  const pad = cols + 1;
+  // One more row at either end, so the light meets its neighbours'
+  const pos: number[] = [], where: (readonly [number, number, number])[] = [], v = new THREE.Vector3();
+  for (let i = -1; i <= rows + 1; i++) for (let j = 0; j < pad; j++) {
+    const q = at(i, j);
+    where.push(q);
+    place(q[0], q[1], q[2], v).toArray(pos, pos.length);
+  }
+  const position = new Float32Array((rows + 1) * wide * 3), normal = position.slice(), color = position.slice();
+  const flows = flow ? new Float32Array((rows + 1) * wide * 4) : null;
+  const [a, b, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const get = (i: number, j: number, out: THREE.Vector3) => out.fromArray(pos, ((i + 1) * pad + j) * 3);
+  const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
+    const k = i * wide + j;
+    a.copy(get(i + 1, j, p)).sub(get(i - 1, j, q));
+    b.copy(get(i, Math.min(j + 1, cols), p)).sub(get(i, Math.max(j - 1, 0), q));
+    n.crossVectors(a, b).normalize();
+    const [s, d, y] = where[(i + 1) * pad + j]!;
+    get(i, j, p).toArray(position, k * 3);
+    if (to ? to(s).sub(p).dot(n) < 0 : n.y < 0) n.negate();
+    n.toArray(normal, k * 3);
+    tone(s, d, y, n, i, j).toArray(color, k * 3);
+    if (flows) flows.set(flow!(s, d, y, i, j), k * 4);
+  }
+  const index: number[] = [];
+  for (let i = 1; i <= rows; i++) for (let j = 1; j <= cols; j++) {
+    if (keep && !keep(i - 0.5, j - 0.5)) continue;
+    const k = i * wide + j;
+    index.push(k - wide - 1, k - wide, k, k - wide - 1, k, k - 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  if (flows) g.setAttribute('flow', new THREE.BufferAttribute(flows, 4));
+  g.setIndex(index);
+  return g;
+}
+
+/** Gives every corner of a shape the same flow, or one worked out from where it is. */
+export function flowing(g: THREE.BufferGeometry, flow: (i: number) => readonly [number, number, number, number]) {
+  const n = g.attributes.position!.count, list = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) list.set(flow(i), i * 4);
+  return g.setAttribute('flow', new THREE.BufferAttribute(list, 4));
+}
+
+export const hue = (c: string) => new THREE.Color(c);
+export const blend = (a: string | THREE.Color, b: string | THREE.Color, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), clamp(t, 0, 1));
+export { Kit, LANE };

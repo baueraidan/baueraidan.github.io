@@ -10,6 +10,8 @@ type Mood = {
   range: string; rangeMix: number; cloud: string; cloudA: number; stars: number;
   haze: string; hazeFrom: number; hazeLong: number; hazeMax: number;
   leaf: number[]; water: number[]; sea: [string, string, string];
+  /** A sea of cloud: in shade, in between and in the light. */
+  fog: [string, string, string];
   /** Lanterns, and headlights. */
   lamps: number; heads: number;
 };
@@ -17,7 +19,7 @@ const day: Mood = {
   sun: [0.42, 0.74, 0.52], sunC: '#fff1d2', sunI: 3.1, hemi: ['#a9c8ff', '#b98a92'], hemiI: 1.35, env: 0.8,
   high: '#1766d1', mid: '#4fa3ee', low: '#d3ecfa', glow: '#ffeebf', glowI: 0, glowAt: [0.2, 0.3, -1], glowWide: 20, disc: 0,
   range: '#ffffff', rangeMix: 0, cloud: '#ffffff', cloudA: 1, stars: 0,
-  haze: '#aed0e9', hazeFrom: 110, hazeLong: 520, hazeMax: 0.75, leaf: [1, 1, 1], water: [1, 1, 1], sea: ['#1f74bc', '#4cc4cc', '#d6f0fb'], lamps: 0, heads: 0,
+  haze: '#aed0e9', hazeFrom: 110, hazeLong: 520, hazeMax: 0.75, leaf: [1, 1, 1], water: [1, 1, 1], sea: ['#1f74bc', '#4cc4cc', '#d6f0fb'], fog: ['#8d7cc0', '#ee9fa8', '#ffe2bd'], lamps: 0, heads: 0,
 };
 const MOODS: Record<Light, Mood> = {
   day,
@@ -30,6 +32,17 @@ const MOODS: Record<Light, Mood> = {
   cherry: { ...day, high: '#1f78dc', mid: '#6cb8f4', low: '#e4f4fc', haze: '#a4cdec' },
   bigsur: { ...day, sun: [0.62, 0.4, 0.5], sunC: '#ffd2a6', sunI: 2.9, hemi: ['#b4b8ec', '#c09484'], hemiI: 1.35, high: '#5f8fd6', mid: '#e4b4c4', low: '#ffe0bc', glow: '#ffcf9a', glowI: 0.55, glowAt: [-0.3, 0.1, -1], glowWide: 9, disc: 1, range: '#a890b8', rangeMix: 0.55, cloud: '#ffd6cc', haze: '#e6c0c4', hazeFrom: 80, hazeLong: 330, hazeMax: 0.85, water: [1, 0.9, 1], sea: ['#3a6a96', '#7fb4b8', '#ffd2b8'] },
   clouds: { ...day, sun: [0.62, 0.42, 0.42], sunC: '#ffd3a8', sunI: 3, hemi: ['#bdb8f4', '#d09aa0'], hemiI: 1.4, high: '#4a7fd6', mid: '#f0b8b4', low: '#ffe6bc', glow: '#ffd894', glowI: 0.75, glowAt: [0.22, 0.07, -1], glowWide: 12, disc: 1, range: '#a98fc0', rangeMix: 0.6, cloud: '#ffd9cc', cloudA: 0.8, haze: '#f6cfc4', hazeFrom: 90, hazeLong: 420, hazeMax: 0.8, leaf: [1.04, 0.9, 0.86], sea: ['#6a78b0', '#b0a0c0', '#ffe0cc'] },
+  torii: { ...day, sun: [0.62, 0.52, -0.35], sunC: '#ffe0a0', sunI: 3, hemi: ['#a8c89a', '#a0603c'], hemiI: 1.15, env: 0.6, high: '#6fb0d8', mid: '#c8e4c0', low: '#fff2c0', glow: '#fff0b0', glowI: 0.8, glowAt: [0.05, 0.12, -1], glowWide: 5, cloudA: 0, range: '#8fbf8a', rangeMix: 0.8, haze: '#ffe49c', hazeFrom: 45, hazeLong: 230, hazeMax: 0.8, leaf: [1.05, 0.95, 0.8] },
+  flowers: { ...day, sun: [0.55, 0.5, 0.45], sunC: '#ffdfae', sunI: 3.1, hemi: ['#b4c4ff', '#b88ab0'], hemiI: 1.35, high: '#2f7bd8', mid: '#86c0f4', low: '#ffe9d2', glow: '#fff0c8', glowI: 0.35, glowAt: [-0.3, 0.12, -1], glowWide: 7, range: '#9a94d6', rangeMix: 0.6, cloud: '#fff2ea', haze: '#d3c4ec', hazeFrom: 130, hazeLong: 620, hazeMax: 0.8 },
+  palm: { ...day, sun: [0.75, 0.34, -0.28], sunC: '#ffb25c', sunI: 3.3, hemi: ['#b8b0ea', '#d08a68'], hemiI: 1.35, high: '#3e78cc', mid: '#f7a98c', low: '#ffe29a', glow: '#ffc860', glowI: 0.85, glowAt: [0.3, 0.085, -1], glowWide: 9, disc: 1, range: '#c08aa0', rangeMix: 0.7, cloud: '#ffc6a4', haze: '#ffc490', hazeFrom: 110, hazeLong: 520, hazeMax: 0.7, sea: ['#1f86a6', '#4fd0c4', '#ffd89a'], leaf: [1, 0.9, 0.7], water: [1.1, 1, 0.85] },
+  desert: { ...day, sun: [0.86, 0.3, 0.2], sunC: '#ffb070', sunI: 3.5, hemi: ['#8f9cf0', '#c0684a'], hemiI: 1.3, high: '#2f66c4', mid: '#8fb4e4', low: '#ffd3a0', glow: '#ffd090', glowI: 0.3, glowAt: [0.4, 0.08, -1], glowWide: 6, range: '#c87a62', rangeMix: 1, cloud: '#ffd9c0', cloudA: 0.8, haze: '#f0a878', hazeFrom: 120, hazeLong: 560, hazeMax: 0.75 },
+  festival: { ...day, sun: [-0.3, 0.6, 0.5], sunC: '#ffb27c', sunI: 1.15, hemi: ['#5a5cb8', '#b0563c'], hemiI: 1.15, env: 0.3, high: '#0b1040', mid: '#141c60', low: '#4a3a90', glow: '#ff9a6a', glowI: 0.08, glowAt: [0, 0.02, -1], glowWide: 6, range: '#2a2860', rangeMix: 0.9, cloudA: 0, haze: '#6a4080', hazeFrom: 70, hazeLong: 420, hazeMax: 0.6, leaf: [0.6, 0.35, 0.4], stars: 0.9, lamps: 1.2, heads: 0.5 },
+  neon: { ...day, sun: [-0.4, 0.6, 0.4], sunC: '#ff8ad8', sunI: 1.3, hemi: ['#5a6cff', '#c03a9a'], hemiI: 1.1, env: 0.35, high: '#080a2c', mid: '#2a1a66', low: '#8a3aa8', fog: ['#241a6a', '#6a3aa8', '#c878d0'], glow: '#ff6ab0', glowI: 0.2, glowAt: [0.05, 0.03, -1], glowWide: 5, range: '#241a58', rangeMix: 1, cloud: '#8a4aa8', cloudA: 0.55, haze: '#7a3aa8', hazeFrom: 70, hazeLong: 360, hazeMax: 0.72, leaf: [0.5, 0.35, 0.7], stars: 0.5, lamps: 1.2, heads: 0.45 },
+  star: { ...day, sun: [-0.2, 0.7, -0.5], sunC: '#c8c4ff', sunI: 1.5, hemi: ['#7a78f0', '#d070b0'], hemiI: 1.25, env: 0.35, high: '#070a38', mid: '#151468', low: '#c860b8', glow: '#ffd8f0', glowI: 0.5, disc: 2, glowAt: [-0.12, 0.3, -1], glowWide: 60, range: '#4a3a90', rangeMix: 1, cloud: '#b070c0', cloudA: 0, haze: '#8a62c4', hazeFrom: 130, hazeLong: 620, hazeMax: 0.35, leaf: [0.6, 0.5, 0.9], stars: 1, lamps: 1, heads: 0.2, fog: ['#4a4192', '#9a68b8', '#f7b9d6'] },
+  islands: { ...day, sun: [0.5, 0.65, 0.5], sunC: '#fff0cc', sunI: 3.1, hemi: ['#a9ccff', '#c89ab0'], hemiI: 1.4, high: '#1a6ad8', mid: '#5fb2f4', low: '#ffe6dc', glow: '#fff0d0', glowI: 0.3, glowAt: [0.2, 0.1, -1], glowWide: 6, range: '#b8b4e8', rangeMix: 0.9, cloud: '#ffffff', haze: '#bcdcf6', hazeFrom: 130, hazeLong: 560, hazeMax: 0.8, fog: ['#8ea6de', '#e2e9ff', '#fffaf0'] },
+  lava: { ...day, sun: [0.5, 0.5, 0.3], sunC: '#ff8a4a', sunI: 1.7, hemi: ['#6a4a78', '#ff5a1e'], hemiI: 1.1, env: 0.25, high: '#1a0c1c', mid: '#5a1c1c', low: '#ff8a3c', glow: '#ffb050', glowI: 0.4, glowAt: [0, 0.1, -1], glowWide: 6, range: '#3a1418', rangeMix: 1, cloudA: 0, haze: '#c8441e', hazeFrom: 60, hazeLong: 300, hazeMax: 0.6, leaf: [1, 0.6, 0.4], lamps: 0.6, heads: 0.35 },
+  temple: { ...day, sun: [-0.25, 0.8, -0.1], sunC: '#ffd9a0', sunI: 1.9, hemi: ['#ffdfae', '#a8653a'], hemiI: 1.25, env: 0.5, high: '#8ec6e8', mid: '#dff0e6', low: '#fff6dc', cloudA: 0, haze: '#ffdf9e', hazeFrom: 30, hazeLong: 260, hazeMax: 0.42, leaf: [1, 0.95, 0.9] },
+  reef: { ...day, sun: [0.1, 0.95, 0.15], sunC: '#c8f6ff', sunI: 2, hemi: ['#6ad4ee', '#1a5a8a'], hemiI: 1.3, env: 0.4, high: '#7fe6f4', mid: '#1f9cc8', low: '#0b4f8e', glow: '#c8fbff', glowI: 0, cloudA: 0, range: '#0d4f86', rangeMix: 1, haze: '#1479b0', hazeFrom: 22, hazeLong: 125, hazeMax: 0.95, leaf: [0.6, 0.9, 1], lamps: 0.2, heads: 0.15 },
 };
 
 type Ready<T> = { [K in keyof T]: T[K] extends string ? THREE.Color : T[K] extends string[] ? THREE.Color[] : T[K] extends number[] ? THREE.Vector3 : T[K] };
@@ -51,6 +64,7 @@ export const air = {
   high: { value: now.high }, mid: { value: now.mid }, low: { value: now.low }, stars: { value: 0 },
   range: { value: now.range }, rangeMix: { value: 0 },
   deep: { value: now.sea[0]! }, shoal: { value: now.sea[1]! }, shine: { value: now.sea[2]! },
+  fog: now.fog.map((value) => ({ value })),
   /** How much of the open sea shows. */
   open: { value: 0 },
   /** How far into a tunnel the car is. */

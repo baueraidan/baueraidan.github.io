@@ -1,5 +1,6 @@
 import { DIFFICULTY, Game, LIMIT, type Controls, type Event } from './game';
 import { listen } from './input';
+import { fill } from './loading';
 import { Score } from './score';
 import { View } from './art/view';
 
@@ -8,6 +9,8 @@ const canvas = find<HTMLCanvasElement>('road');
 const [digits, best] = [find('score'), find('best')];
 const score = new Score(digits);
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+// The page is stuck while this is made
+fill(6, 700);
 const view = new View(canvas, still);
 
 const KEY = `race.coins.${DIFFICULTY}`;
@@ -19,7 +22,7 @@ try {
 } catch {} // private windows may refuse
 
 const controls: Controls = { left: false, right: false, thumb: false };
-/** The first run starts at home, in autumn on a clear day (see Journey), as in the picture shown until now; after that,
+/** The first run starts at home, in autumn on a clear day (see Journey), as in the picture shown until then; after that,
  * anywhere. */
 let game = new Game(controls, null, globalThis.headStart?.seed ?? -8);
 /** The next run's road, made in spare moments so that going again is instant. */
@@ -27,7 +30,7 @@ let next: Game | null = null;
 view.show(game);
 let state: 'ready' | 'driving' | 'paused' | 'over' = 'ready';
 let since = 0; // when the run ended
-let laid = false;
+let shown = false;
 /** They've asked to go, before it could. */
 let eager = globalThis.headStart?.pressed ?? false;
 
@@ -63,7 +66,8 @@ function end() {
 /** Starts or carries on, if that's what a press would do now. It counts as steering too. */
 function press() {
   if (state === 'driving') return;
-  if (!laid || !view.ready) return void (eager = true);
+  if (!view.ready) return void (eager = true);
+  if (view.blind) return;
   if (state === 'over') {
     // Not so soon that a last-moment move skips the crash
     if (performance.now() - since < 500) return;
@@ -86,11 +90,13 @@ listen(canvas, controls, {
   },
 });
 
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden || state !== 'driving') return;
+function pause() {
+  if (state !== 'driving') return;
   state = 'paused';
   document.body.dataset.state = state;
-});
+}
+document.addEventListener('visibilitychange', () => document.hidden && pause());
+canvas.addEventListener('webglcontextlost', pause);
 
 addEventListener('resize', () => view.resize());
 
@@ -115,6 +121,19 @@ function pace(took: number) {
   return Math.min(whole + back, 0.05);
 }
 
+/** Everything's ready: the picture clears, and they're off if they've already asked. */
+function begin() {
+  shown = true;
+  fill(12);
+  const wait = find('wait');
+  wait.dataset.done = '';
+  // Nothing should be fading over the game while it's driven
+  setTimeout(() => {
+    wait.remove();
+    if (eager) press();
+  }, 220);
+}
+
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = pace(Math.max(now - last, 1) / 1000);
@@ -125,16 +144,8 @@ function frame(now: number) {
     for (const e of game.events.splice(0)) hear(e);
   }
   const idle = view.draw(game, state === 'paused' ? 0 : dt);
-  if (idle && !laid) {
-    laid = true;
-    canvas.dataset.laid = '';
-    // It fades in over the picture, which is then done with
-    setTimeout(() => find('still').remove(), 1000);
-  }
-  if (laid && !view.ready) {
-    view.heat(eager);
-    if (view.ready && eager) press();
-  }
+  if (!view.ready) fill(6 + 5 * view.progress);
+  else if (!shown) begin();
   if (idle && view.ready) view.prepare((next ??= new Game(controls)));
   score.set(game.coins);
   score.step(dt);

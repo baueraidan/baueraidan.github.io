@@ -140,7 +140,8 @@ export function grain() {
 export function surface(options: Parameters<typeof make>[0] = {}) {
   const material = make(options, false);
   // The same, but melting into what's behind it far off. Only for what is: it costs more.
-  material.userData.far = make(options, true);
+  // Small things have shrunk away long before that.
+  if (!options.thin) material.userData.far = make(options, true);
   material.userData.thin = options.thin;
   material.userData.many = options.many;
   material.userData.single = options.single;
@@ -165,6 +166,8 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
   const material = new THREE.MeshToonMaterial({ ...shared, gradientMap: ramp() });
   material.onBeforeCompile = (s) => {
     s.uniforms.grain = { value: grain() };
+    // Given, not written in: each version there is of this takes a phone time to get ready, so there should be few
+    s.uniforms.brush = { value: brush };
     Object.assign(s.uniforms, beams);
     if (soft) {
       s.uniforms.wind = wind;
@@ -183,13 +186,13 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
       #endif
       vBrush = (modelMatrix * brushAt).xyz;`,
     );
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBrush; uniform sampler2D grain;${BEAMS}`).replace(
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBrush; uniform sampler2D grain; uniform float brush;${BEAMS}`).replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       vec2 flat2 = vec2(vBrush.x + vBrush.y * .8, vBrush.z - vBrush.y * 1.3);
       float strokes = texture2D(grain, flat2 * .085).r;
       float wash = texture2D(grain, flat2 * .017).g;
-      diffuseColor.rgb *= 1.0 + ${mixed ? 'vColor.a' : brush.toFixed(2)} * (strokes - .5) * 2.0;
+      diffuseColor.rgb *= 1.0 + ${mixed ? 'vColor.a' : 'brush'} * (strokes - .5) * 2.0;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 1.0, .84), wash * .6);`,
     );
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -197,14 +200,14 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
     if (melts) s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `float far = length(vViewPosition); ${MELT}`);
     if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
-  material.customProgramCacheKey = () => `${brush}${soft}${melts}${thin}${mixed}`;
+  material.customProgramCacheKey = () => `${soft}${melts}${thin}${mixed}`;
   return material;
 }
 
 /** Flat colour that's lit by nothing, and melts away with the land. */
 export function flat(options: { map?: THREE.Texture; clear?: boolean; bright?: number } = {}) {
   const { map = null, clear = false, bright = 1 } = options;
-  const material = new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide, transparent: clear, depthWrite: !clear });
+  const material = new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true, transparent: clear, depthWrite: !clear });
   material.color.setScalar(bright);
   material.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float far;').replace('#include <project_vertex>', '#include <project_vertex>\nfar = length(mvPosition.xyz);');

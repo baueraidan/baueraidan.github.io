@@ -23,6 +23,8 @@ export function props() {
 
   const { length, height, width } = TUNING.ramp;
   const slope = Math.atan(height / length);
+  // Which way to go: each arrow one piece, mitred at its point
+  const chevron3 = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.95, -0.42], [0, 0.26], [0.95, -0.42], [0.95, 0], [0, 0.68], [-0.95, 0]].map(([x, y]) => new THREE.Vector2(x, y! - 0.13))), { depth: 0.03, bevelEnabled: false }).rotateX(-Math.PI / 2);
   /** A timber ramp. */
   const ramp = make((k) => {
     const deck = Math.hypot(length, height);
@@ -33,9 +35,7 @@ export function props() {
       k.add(new THREE.BoxGeometry(0.16, 0.2, deck), VERMILION, tilt.clone().multiply(at(s * (width / 2), 0, 0)));
       for (const f of [0.35, 0.65, 0.97]) k.box(0.2, height * f, 0.2, s * (width / 2 - 0.15), (height * f) / 2, -length * f, '#7d5233');
     }
-    // Which way to go: each arrow one piece, mitred at its point
-    const chevron = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.95, -0.42], [0, 0.26], [0.95, -0.42], [0.95, 0], [0, 0.68], [-0.95, 0]].map(([x, y]) => new THREE.Vector2(x, y! - 0.13))), { depth: 0.03, bevelEnabled: false }).rotateX(-Math.PI / 2);
-    for (const z of [0.24, -0.02, -0.28]) k.add(chevron, '#fff3d8', tilt.clone().multiply(at(0, 0.03, z * deck)));
+    for (const z of [0.24, -0.02, -0.28]) k.add(chevron3, '#fff3d8', tilt.clone().multiply(at(0, 0.03, z * deck)));
   });
   const arrow = new THREE.PlaneGeometry(1.5, 1.5);
   const chevron = (blind: boolean) => paper((g, w, h) => {
@@ -231,6 +231,73 @@ export function props() {
     ends(k, 1.1, 4.5, 0.86);
     wheels(k, 1.1, [-3.3, 1.9, 3.2], 0.46);
   }));
+  /** A recovery truck with its steel bed let down behind it. It's seen from behind and above, so what makes it a truck
+   * is wider and taller than the bed: the back of its cab, its stacks and mirrors, and fat wheels under arches. The cab
+   * is on its own, to sink on its springs as the weight comes up the bed, or nothing could clear it. */
+  const haulers = ['#f2b32c', '#e4572e', '#2f8fc4'].map((color) => [make((k) => {
+    const { length, height, whole } = TUNING.haul;
+    const tail = whole / 2, deck = Math.hypot(length, height), slope = Math.atan(height / length), wide = 2.3;
+    const tilt = new THREE.Matrix4().makeRotationX(slope).setPosition(0, height / 2, tail - length / 2);
+    const on = (g: THREE.BufferGeometry, c: string, x: number, y: number, z: number) => k.add(g, c, tilt.clone().multiply(at(x, y, z)));
+    // Steel plates, a rail down each side, and stripes across its lip
+    for (let i = 0; i < 7; i++) on(new THREE.BoxGeometry(wide, 0.14, deck / 7 - 0.05), i % 2 ? '#5d6675' : '#687283', 0, -0.07, deck / 2 - ((i + 0.5) * deck) / 7);
+    for (const s of [-1, 1]) {
+      on(new RoundedBoxGeometry(0.16, 0.34, deck - 0.5, 2, 0.05), '#e9ecef', s * (wide / 2 + 0.02), 0.03, -0.25);
+      on(new THREE.BoxGeometry(0.17, 0.12, deck - 0.6), color, s * (wide / 2 + 0.03), 0.03, -0.25);
+    }
+    for (let i = 0; i < 8; i++) on(new THREE.BoxGeometry(wide / 8, 0.02, 0.42), i % 2 ? '#22252d' : '#ffc933', -wide / 2 + ((i + 0.5) * wide) / 8, 0.012, deck / 2 - 0.24);
+    for (const z of [0.25, 0, -0.25]) k.add(chevron3, '#ffd23e', tilt.clone().multiply(at(0, 0.012, z * deck, 0, 1.06)));
+    // The frame under it, and the rams that hold it up
+    for (const s of [-1, 1]) {
+      k.box(0.22, 0.34, whole - 4.2, s * 0.55, 0.66, -1.7, '#2b2e37');
+      k.add(new THREE.CylinderGeometry(0.1, 0.1, 2.1, 8).rotateX(-0.75), '#d5d9de', at(s * 0.8, 1.15, -1.5));
+    }
+    k.box(2, 0.12, 0.5, 0, 0.9, -2.6, '#3a3f4b');
+    const wheel = (x: number, z: number, r: number, w: number) => {
+      k.add(new THREE.CylinderGeometry(r, r, w, 18).rotateZ(Math.PI / 2), '#1d1f25', at(x, r, z));
+      k.add(new THREE.CylinderGeometry(r * 0.58, r * 0.58, w + 0.03, 12).rotateZ(Math.PI / 2), '#cfd3d8', at(x, r, z));
+      k.add(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w + 0.08, 8).rotateZ(Math.PI / 2), '#7a808a', at(x, r, z));
+    };
+    for (const s of [-1, 1]) {
+      for (const z of [0.55, 1.75]) wheel(s * 1.33, z, 0.52, 0.42);
+      // Arches over them, then flaps, lights and a step behind
+      for (const [y, z, w, tip] of [[1.13, 1.15, 1.9, 0], [0.98, 2.27, 0.62, 0.62], [0.98, 0.03, 0.62, -0.62]] as const) k.add(new RoundedBoxGeometry(0.52, 0.1, w, 1, 0.04), color, new THREE.Matrix4().makeRotationX(tip).setPosition(s * 1.33, y, z));
+      k.box(0.46, 0.62, 0.05, s * 1.33, 0.44, 2.52, '#23262e').box(0.46, 0.1, 0.06, s * 1.33, 0.2, 2.53, '#f4f4f0');
+      round(k, 0.5, 0.3, 0.12, 0.04, s * 1.33, 0.92, 2.6, '#f3f1ea');
+      round(k, 0.26, 0.22, 0.1, 0.04, s * 1.41, 0.92, 2.67, '#ff2d24');
+      round(k, 0.14, 0.22, 0.1, 0.03, s * 1.18, 0.92, 2.67, '#ffa51e');
+      // Tanks along its sides
+      k.add(new THREE.CylinderGeometry(0.34, 0.34, 1.6, 14).rotateX(Math.PI / 2), '#dfe3e7', at(s * 1.08, 0.72, -1.35));
+      for (const z of [-1.85, -0.85]) k.add(new THREE.CylinderGeometry(0.355, 0.355, 0.08, 14).rotateX(Math.PI / 2), '#8a919c', at(s * 1.08, 0.72, z));
+    }
+    const front = -tail;
+    for (const s of [-1, 1]) wheel(s * 1.22, front + 1.1, 0.52, 0.36);
+    k.box(2.5, 0.34, 0.3, 0, 0.5, front + 0.12, '#dfe3e7');
+  }), make((k) => {
+    // Its foot is where it turns about: see others() in view.ts
+    const { length, whole } = TUNING.haul;
+    const front = -whole / 2, back = whole / 2 - length - 0.1, middle = (front + back) / 2, long = back - front;
+    round(k, 2.62, 1.75, long, 0.16, 0, 0.9, middle, color);
+    k.box(2.66, 0.18, long - 0.1, 0, 0.5, middle, '#fff4df');
+    round(k, 2.46, 1.42, long - 0.3, 0.2, 0, 2.3, middle - 0.02, color);
+    // Glass all round: the back one's what shows
+    round(k, 1.86, 0.72, long - 0.26, 0.08, 0, 2.3, middle, '#22303b');
+    k.add(new THREE.PlaneGeometry(0.5, 0.95), '#4d6b7c', new THREE.Matrix4().makeRotationZ(-0.5).setPosition(-0.42, 2.3, back - 0.14));
+    round(k, 2.5, 0.72, long - 1.1, 0.06, 0, 2.3, middle - 0.1, '#22303b');
+    k.box(2.3, 0.1, 0.05, 0, 1.78, back - 0.13, '#fff4df');
+    // A visor, a bar of lamps and two horns along the roof
+    round(k, 2.2, 0.16, long - 0.5, 0.06, 0, 3.04, middle, color);
+    k.box(2.1, 0.09, 0.34, 0, 3.14, back - 0.55, '#2b2e37');
+    for (const x of [-0.84, -0.42, 0, 0.42, 0.84]) round(k, 0.3, 0.2, 0.3, 0.06, x, 3.26, back - 0.55, x ? '#ffa51e' : '#fff1c4');
+    for (const s of [-1, 1]) {
+      k.add(new THREE.CylinderGeometry(0.115, 0.115, 3.3, 12), '#eef1f4', at(s * 1.44, 1.95, back + 0.2));
+      k.add(new THREE.CylinderGeometry(0.16, 0.16, 1.2, 12), '#aab1bb', at(s * 1.44, 1.7, back + 0.2));
+      k.add(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 10), '#1c1d22', at(s * 1.44, 3.61, back + 0.2));
+      k.box(0.42, 0.06, 0.06, s * 1.46, 2.56, front + 0.5, '#2b2e37').box(0.42, 0.06, 0.06, s * 1.46, 2.02, front + 0.5, '#2b2e37');
+      round(k, 0.2, 0.8, 0.3, 0.05, s * 1.72, 2.3, front + 0.52, color);
+      round(k, 0.15, 0.66, 0.04, 0.015, s * 1.72, 2.3, front + 0.69, '#bfe0ee');
+    }
+  })] as const);
   const lamp = make((k) => round(k, 0.27, 0.29, 0.18, 0.04, 0, 0, 0, '#ffb02e'), lit);
   const glow = new THREE.SpriteMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -245,6 +312,13 @@ export function props() {
   function vehicle(v: Vehicle) {
     const group = new THREE.Group();
     const pick = Math.floor(Math.abs(Math.sin(v.meet * 7.3)) * 1000);
+    if (v.haul) {
+      const [bed, cab] = haulers[pick % haulers.length]!.map((one) => one()) as unknown as [THREE.Object3D, THREE.Object3D];
+      cab.position.y = 0.5;
+      group.add(bed, cab);
+      // Never about to move over, but there's a place for them, as on all the others
+      return { group, signals: [new THREE.Group(), new THREE.Group()] as [THREE.Group, THREE.Group], cab };
+    }
     const truck = v.height > 2;
     const body = (truck ? lorries[pick % lorries.length]! : small[pick % small.length]!)();
     group.add(body);
@@ -258,7 +332,7 @@ export function props() {
       group.add(one);
       return one;
     });
-    return { group, signals: signals as [THREE.Group, THREE.Group] };
+    return { group, signals: signals as [THREE.Group, THREE.Group], cab: null as THREE.Object3D | null };
   }
 
   return { ramp, chevron: (blind: boolean, dir: number) => sign(boards[blind ? 1 : 0]!, dir < 0, 1.95), narrow: (side: number) => { const s = sign(merge, false, 2); if (side < 0) s.children[1]!.scale.x = -1; return s; }, mirror, cone, barrier, log, vehicle, facing, wand, slide, fallen };

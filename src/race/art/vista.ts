@@ -55,21 +55,21 @@ export class Vista {
       float big(vec2 p){ return ridge(texture2D(grain, p * .0015).g) * 15. + ridge(texture2D(grain, p * .0019 + .3).b) * 8.; }`;
     this.cloud = new THREE.Mesh(g, new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      uniforms: { grain: dust, much: this.much[1], eye: this.eye, top: this.top, road: this.road, sun: air.sun },
+      uniforms: { grain: dust, much: this.much[1], eye: this.eye, top: this.top, road: this.road, sun: air.sun, dark: air.fog[0]!, mild: air.fog[1]!, lit: air.fog[2]! },
       vertexShader: `uniform sampler2D grain; uniform vec3 eye; uniform float top; uniform vec2 road[${POINTS}]; varying vec3 p; varying float off;
         ${HEIGHT}
         void main(){ vec3 w=vec3(position.x+eye.x,0.,position.z+eye.z); float near=1e9;
           for(int i=0;i<${POINTS - 1};i++){ vec2 a=road[i],b=road[i+1]-a; vec2 d=w.xz-a-b*clamp(dot(w.xz-a,b)/dot(b,b),0.,1.); near=min(near,dot(d,d)); }
           off=sqrt(near)-6.; w.y=top+mix(-26.,(big(w.xz)-15.)*mix(.35,1.1,smoothstep(25.,120.,off)),smoothstep(5.,17.,off)); p=w;
           gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
-      fragmentShader: `uniform sampler2D grain; uniform vec3 sun; uniform float top,much; varying vec3 p; varying float off;
+      fragmentShader: `uniform sampler2D grain; uniform vec3 sun,dark,mild,lit; uniform float top,much; varying vec3 p; varying float off;
         ${HEIGHT}
         float heap(vec2 p){ return big(p)+ridge(texture2D(grain,p*.0047+.6).b)*3.6+ridge(texture2D(grain,p*.0106).b)*1.5; }
         void main(){ float k=much*smoothstep(3.,14.,off); ${DITHER}
           const float e=2.2; float h=heap(p.xz); vec3 n=normalize(vec3(h-heap(p.xz+vec2(e,0.)),e*.9,h-heap(p.xz+vec2(0.,e))));
           float up=h-17., l=dot(n,sun)*.9+.1;
-          vec3 c=mix(vec3(.266,.202,.527),vec3(.855,.347,.392),smoothstep(.1,.62,l+up*.02));
-          c=mix(c,vec3(1.,.76,.508),smoothstep(.55,1.02,l+up*.025));
+          vec3 c=mix(dark,mild,smoothstep(.1,.62,l+up*.02));
+          c=mix(c,lit,smoothstep(.55,1.02,l+up*.025));
           gl_FragColor=vec4(c,1.);
           #include <colorspace_fragment>
         }`,

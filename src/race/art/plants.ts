@@ -22,6 +22,8 @@ export type Flora = {
   /** More pines the lower it is. */
   pinewood: number;
   grass: readonly [string, string]; litter: readonly [string, string]; littered: number; rock: readonly [string, string]; dirt: string;
+  /** How much of the wood there would be, if it isn't all of it, how much of the grass, and whether trees line the road. */
+  wooded?: number; lush?: number; open?: boolean;
 };
 const maple: Flora = {
   trees: MAPLES, pines: PINES, bushes: [...BUSHES, ...MAPLES.slice(0, 4)], leaves: LEAVES, leaf: 0, pinewood: 0.62,
@@ -48,6 +50,29 @@ export const FLORA: Record<Region, Flora> = {
     ...maple, pinewood: 0.5, trees: [['#24483a', '#487450', '#a0a860'], ['#2a4c38', '#527a4c', '#b0ac64'], ['#24483a', '#446e4e', '#98a45e'], ['#30503a', '#5c8050', '#b8b068'], ['#24483a', '#487450', '#a0a860']],
     pines: [['#1c4238', '#386650', '#8c9c5c'], ['#1c4238', '#386650', '#8c9c5c']], bushes: [['#6a7a40', '#a8a858', '#e4d084'], ['#9a5a3a', '#e0903c', '#ffc45c']],
     leaves: ['#e8d49a', '#d8b878', '#f0dcb0'], grass: ['#a89a4c', '#dcc070'], litter: ['#c09a50', '#e4c47c'], littered: 0.4, rock: ['#7c6a64', '#c4a68c'], dirt: '#a39a62',
+  },
+  torii: {
+    ...maple, pinewood: 0.6, trees: [['#3f6a34', '#76a548', '#c4d86a'], MAPLES[1]!, ['#3a6432', '#76a648', '#c0d272'], MAPLES[3]!, ['#4a7038', '#88ad4c', '#d4dc78']],
+    bushes: [['#2f5a34', '#5c8f45', '#a4c468'], ['#3b6438', '#77a550', '#bccf74'], ...MAPLES.slice(0, 4)], leaves: ['#ec8a38', '#edb244', '#a9bf58', '#d8402f'],
+    grass: ['#558a3c', '#b8c45a'], litter: ['#b8803c', '#dca850'], littered: 0.7, dirt: '#b09058',
+  },
+  flowers: {
+    ...maple, wooded: 0.13, open: true, lush: 0.5, pinewood: 1, trees: [['#3f7a3c', '#6fae48', '#b8dc6a'], ['#3a7440', '#66a64a', '#aed668'], ['#467f3a', '#7cb648', '#c6e06e'], ['#3f7a3c', '#6fae48', '#b8dc6a'], ['#a8558c', '#e08abc', '#ffd0e6']],
+    bushes: [['#6a9a3c', '#a4cc5a', '#fff2b0'], ['#7a9a4c', '#e8a0c0', '#fff6fa']], leaves: ['#d8b0ff', '#ffc8e4', '#ffe48a', '#fff4fa'], grass: ['#74a848', '#b8d468'], litter: ['#9ac058', '#d0dc80'], littered: 0.4, dirt: '#c8bc78',
+  },
+  palm: {
+    ...maple, wooded: 0.75, open: true, lush: 0.35, pinewood: 0.9, trees: [['#1f6a44', '#4ca04c', '#b4dc62'], ['#26704a', '#5cae4c', '#c8e068'], ['#2f7a4a', '#5cae4c', '#c0e068'], ['#1c6048', '#3f9454', '#98cc5c'], ['#3a7a3e', '#78b448', '#dce878']],
+    bushes: [['#2f7a4a', '#5cae4c', '#c0e068'], ['#26704a', '#4f9f50', '#a8d860'], ['#b8385c', '#f0607c', '#ffb0a8']], leaves: ['#ffd9a0', '#fff0c8', '#ff9ab0', '#c0e068'], grass: ['#5f9c44', '#c0cc5c'], litter: ['#f0cc94', '#ffe4b4'], littered: 1, rock: ['#8a6a5c', '#c8a084'], dirt: '#f4d4a0',
+  },
+  desert: {
+    ...maple, wooded: 0, open: true, lush: 0.12, bushes: [['#7a7a3c', '#b8a850', '#f4d880'], ['#8a5a4c', '#d88a5a', '#ffc890']], leaves: ['#ffc684', '#f0a060', '#ffe0a8'], grass: ['#ec8c4c', '#ffc47e'], litter: ['#f8b070', '#ffd49a'], littered: 0.6, rock: ['#b8482e', '#f0905a'], dirt: '#f0a868',
+  },
+  festival: { ...maple, open: true, dirt: '#8a7466' },
+  neon: { ...maple, wooded: 0, open: true, lush: 0, bushes: [], leaves: ['#ff8ad8', '#6ae0ff', '#ffe08a'], grass: ['#1c1a4c', '#2c2868'], litter: ['#241f58', '#38307c'], rock: ['#5a5298', '#8880c8'], dirt: '#6a64a4' },
+  star: { ...maple, wooded: 0, open: true, lush: 0, bushes: [], leaves: ['#ffffff', '#bfe0ff', '#ffc8ee'], grass: ['#3a3490', '#7a62c8'], litter: ['#4a3fa4', '#9a80e0'], rock: ['#4a3fa4', '#a890f0'], dirt: '#8a78d8' },
+  islands: {
+    ...maple, wooded: 0, open: true, lush: 0.9, leaf: 1, trees: [['#b8557c', '#f29abb', '#ffd9e6'], ['#c4688c', '#f7b0ca', '#ffe6ee'], ['#a84a74', '#ea88ae', '#ffc8dc'], ['#4a8a44', '#7cbc50', '#c0e070'], ['#b8557c', '#f4a4c0', '#ffdfe9']],
+    bushes: [['#4a8a44', '#7cbc50', '#c0e070'], ['#a84a74', '#ea88ae', '#ffc8dc']], leaves: ['#ffc8da', '#ffdbe6', '#f7a8c4', '#fff0f4'], grass: ['#6cb444', '#c4e064'], litter: ['#f0b8cc', '#ffdce6'], littered: 0.5, rock: ['#a07c78', '#d8b09c'], dirt: '#dcc49c',
   },
 };
 
@@ -331,6 +356,7 @@ export function nursery() {
   const trunks = { near: share(trunk(6, true)), far: share(trunk(3, false)), cane: share(canes()) };
 
   return {
+    wood,
     crown(kind: keyof typeof crowns, list: Plant[]) {
       const shape = crowns[kind];
       const g = new THREE.InstancedBufferGeometry();
