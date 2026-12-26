@@ -3,7 +3,7 @@
  * seconds, `s` is distance along the middle of the road and `x` is across it, right positive. */
 
 /** Add one whenever it gets harder or easier: best times are kept for each, so everyone starts afresh. */
-export const DIFFICULTY = 4;
+export const DIFFICULTY = 5;
 
 /** Everything worth adjusting by feel. */
 export const TUNING = {
@@ -93,7 +93,13 @@ export const TUNING = {
     far: [0, 0.45], between: [0, 0.8], pair: [0, 0.5],
   },
   /** Metres between coins, how many to a run of them, and how many are left out before the next. How near counts: across, up and along. A little more than it looks. */
-  coins: { apart: 8, run: [5, 11], rest: [4, 10], wide: 2, high: 2.3, along: 2.6 },
+  coins: {
+    apart: 8, run: [5, 11], rest: [4, 10], wide: 2, high: 2.3, along: 2.6,
+    /** Chance that they lead to the next way through, at first and at the hardest. Otherwise they're in any lane, and stop short. */
+    shows: [0.75, 0.35],
+    /** Seconds left clear before something in their lane, and after it, and more of each for every lane between them and the way through. */
+    before: [0.15, 0.34], after: [0, 0.28],
+  },
   /** Seconds the outer barrier holds. */
   barrier: 0.8,
 } as const;
@@ -592,23 +598,41 @@ export class Road {
     this.built = end;
   }
 
-  /** Runs of coins along the way through, and over the jumps. Round a corner they keep to the middle. */
+  /** Whether anything in this lane is too near for a coin there to be worth going for: there has to be time to get back
+   * to where the way through is, `lanes` off. */
+  private risky(s: number, x: number, lanes: number, v: number) {
+    const { before, after } = T.coins;
+    const from = s - v * (after[0]! + after[1]! * lanes) - 6, to = s + v * (before[0]! + before[1]! * lanes) + 6;
+    return this.traffic.some((c) => c.meet > from && c.meet < to && Math.abs(c.lane - x) < 2.4)
+      || this.rocks.some((r) => r.s > from && r.s < to && Math.abs(r.x - x) < 2.6)
+      || this.blocks.some((b) => b.s + b.length / 2 > from && b.s - b.length / 2 < to && x > b.from - 1 && x < b.to + 1);
+  }
+
+  /** Runs of coins, and over the jumps. Now and then they lead along the way through, but not so often that it's enough
+   * to follow them: the rest of the time they're in some other lane, and stop in time to look for it. Round a corner
+   * they keep to the middle. */
   private scatter(from: number, end: number, v: number) {
     const { luck } = this;
-    const { apart, run, rest } = T.coins;
+    const { apart, run, rest, shows } = T.coins;
     const { length, height, time, gravity } = T.ramp;
     const corner = this.corners.at(-1)!;
     const way = [this.way[0] ?? { s: from, x: 0 }, ...this.way.slice(1), { s: corner.start, x: 0 }, { s: end, x: 0 }];
     // Where the last left off
     this.way = [{ s: end, x: 0 }];
     const any = ([a, b]: readonly [number, number]) => a + Math.floor(luck() * (b - a + 1));
-    let left = any(run), i = 0;
+    // The lane they're in at each of those. The first section shows the way: it's how to play.
+    const show = mix(shows, hardness(from));
+    const line = way.map((w, k) => (this.sections === 1 || !k || w.ramp || k > way.length - 3 || luck() < show ? w.x : LANE * (Math.floor(luck() * 3) - 1)));
+    let left = any(run), i = 0, missed = 0;
     for (let s = from + (this.sections === 1 ? v : 0); s < end; s += apart) {
       while (i < way.length - 2 && way[i + 1]!.s < s) i++;
       const [a, b] = [way[i]!, way[i + 1]!];
       const jump = [a, b].find((w) => w.ramp && s > w.s && s < w.s + length + v * time);
       if (!jump && left-- <= 0) {
-        s += any(rest) * apart;
+        // Less of a rest if some have been left out already
+        const wait = any(rest), less = Math.min(missed, wait);
+        missed -= less;
+        s += (wait - less) * apart;
         left = any(run);
         continue;
       }
@@ -621,7 +645,16 @@ export class Road {
       } else {
         // Across once it's past the one, and there well before the other
         const [p, q] = [a.s + (a.ramp ? length + v * time : 4), b.s - (b.ramp ? 4 : 6)];
-        x += (b.x - a.x) * smooth(clamp((s - p) / Math.max(q - p, 1), 0, 1));
+        const f = smooth(clamp((s - p) / Math.max(q - p, 1), 0, 1));
+        const safe = x + (b.x - a.x) * f;
+        x = line[i]! + (line[i + 1]! - line[i]!) * f;
+        // As far as it'd be to the nearer of the two
+        const lanes = Math.abs(x - (s - a.s < b.s - s ? a.x : b.x)) / LANE;
+        if (Math.abs(x - safe) > 0.6 && (this.risky(s, x, lanes, v) || (b.ramp && b.s - s < v * 0.34 * lanes + 6))) {
+          missed++;
+          left++;
+          continue;
+        }
       }
       const [lo, hi] = this.bounds(s);
       this.coins.push({ s, x: clamp(x, lo + 1.3, hi - 1.3), y: Math.max(y, 0) });
