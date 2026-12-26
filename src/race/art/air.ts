@@ -51,6 +51,8 @@ export const air = {
   high: { value: now.high }, mid: { value: now.mid }, low: { value: now.low }, stars: { value: 0 },
   range: { value: now.range }, rangeMix: { value: 0 },
   deep: { value: now.sea[0]! }, shoal: { value: now.sea[1]! }, shine: { value: now.sea[2]! },
+  /** How much of the open sea shows. */
+  open: { value: 0 },
   /** How far into a tunnel the car is. */
   inside: { value: 0 },
   /** The suns of the light going and the light coming: where, how tight, what colour, how bright, how big. */

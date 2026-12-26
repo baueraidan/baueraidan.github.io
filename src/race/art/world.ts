@@ -46,10 +46,10 @@ export function materials() {
   const water = share(new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { wind, tint: air.water, grain: { value: grain() } },
+    uniforms: { wind, tint: air.water, open: air.open, grain: { value: grain() } },
     vertexShader: 'attribute float deep; varying float d, far; varying vec3 p; void main(){ d=deep; p=position; vec4 q=viewMatrix*vec4(position,1.); far=length(q.xyz); gl_Position=projectionMatrix*q; }',
     fragmentShader: `
-      varying float d, far; varying vec3 p; uniform float wind; uniform vec3 tint;
+      varying float d, far; varying vec3 p; uniform float wind, open; uniform vec3 tint;
       uniform sampler2D grain;
       void main(){
         ${MELT}
@@ -61,8 +61,8 @@ export function materials() {
         c = mix(c, vec3(.62, .82, .92), smoothstep(.62, .8, r) * .5);
         c = mix(c, vec3(.75, .36, .16), smoothstep(.42, .22, r) * .22);
         float foam = smoothstep(.55, .0, abs(deep - .35)) * .3;
-        // Far out it gives way to the open sea
-        gl_FragColor = vec4((c + foam) * tint, smoothstep(-.1, 1.7, deep) * .94 * smoothstep(7.5, 4.8, d));
+        // Far out it gives way to the open sea, as that comes into view
+        gl_FragColor = vec4((c + foam) * tint, smoothstep(-.1, 1.7, deep) * .94 * mix(1., smoothstep(7.5, 4.8, d), open));
         #include <colorspace_fragment>
       }`,
   }));
@@ -221,7 +221,7 @@ export class World {
         const k = trip.span('bridge', s, 60) * (before < 0 ? 1 : smooth(out, 1.6 + before * 0.5, 9 + before * 0.7));
         // By the sea it's deep, so that only the sea shows and not the river too
         const sea = trip.sea(s);
-        h = lerp(h, RIVER - lerp(5.5, 10, sea) + ledges((Math.abs(d) - 150) * 0.5) * (d > 0 ? 1 - sea : 1), k);
+        h = lerp(h, RIVER - lerp(5.5, 10, sea) + ledges(Math.max(Math.abs(d) - 150, 0) * 0.5) * (d > 0 ? 1 - sea : 1), k);
       }
     }
     for (const c of this.landmarks) {

@@ -4,7 +4,7 @@ import { LANE, ROAD_HALF } from '../game';
 import { CHUNK, type Line, type Mark } from '../journey';
 import { air } from './air';
 import { Glows } from './glow';
-import { at, clamp, fbm, flat, grain, Kit, lerp, MELT, noise, paint, seeded, share, smooth, surface, wind } from './kit';
+import { at, BEAMS, beams, clamp, fbm, flat, grain, Kit, lerp, MELT, noise, paint, seeded, share, smooth, surface, wind } from './kit';
 import { MAPLES, BUSHES, type Nursery, type Plant } from './plants';
 import { cover, NIGHT } from './temples';
 import { RIVER } from './vista';
@@ -42,15 +42,16 @@ const outline = (grow: number) => Array.from({ length: 25 }, (_, i) => {
 function inside(what: 'lining' | 'road' | 'plain', gallery: boolean) {
   return share(new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { grain: { value: grain() }, sun: air.sun, sunlight: air.sunlight, skylight: air.skylight },
+    uniforms: { grain: { value: grain() }, sun: air.sun, sunlight: air.sunlight, skylight: air.skylight, ...beams },
     // `more` is how far it is to the end, and which way the road faces
-    vertexShader: 'attribute vec3 loc; attribute vec4 color; attribute vec2 more; varying vec3 l, n, t, w; varying vec2 m; varying float far; void main(){ l=loc; n=normal; t=color.rgb; m=more; vec4 q=viewMatrix*vec4(position,1.); w=q.xyz; far=length(w); gl_Position=projectionMatrix*q; }',
+    vertexShader: 'attribute vec3 loc; attribute vec4 color; attribute vec2 more; varying vec3 l, n, t, w, o; varying vec2 m; varying float far; void main(){ o=position; l=loc; n=normal; t=color.rgb; m=more; vec4 q=viewMatrix*vec4(position,1.); w=q.xyz; far=length(w); gl_Position=projectionMatrix*q; }',
     fragmentShader: `
       #define LINING ${what === 'lining' ? 1 : 0}
       #define ROAD ${what === 'road' ? 1 : 0}
       #define GALLERY ${gallery ? 1 : 0}
       const vec2 edge = vec2(${LO.toFixed(3)}, ${HI.toFixed(3)});
-      uniform sampler2D grain; uniform vec3 sun, sunlight, skylight; varying vec3 l, n, t, w; varying vec2 m; varying float far;
+      uniform sampler2D grain; uniform vec3 sun, sunlight, skylight; varying vec3 l, n, t, w, o; varying vec2 m; varying float far;
+      ${BEAMS}
       float line(float x, float at, float wide){ float f=fwidth(x)*.8; return 1.-smoothstep(wide-f, wide+f, abs(x-at)); }
       float every(float x, float gap, float wide){ return line(mod(x+gap*.5, gap), gap*.5, wide)*smoothstep(gap*.45, gap*.12, fwidth(x)); }
       // Long lamps along both haunches, every 10 m
@@ -117,6 +118,9 @@ function inside(what: 'lining' | 'road' | 'plain', gallery: boolean) {
           #endif
         #endif
         lit*=mix(.45,1.,ROAD==1?smoothstep(edge.x-1.15,edge.x-.2,l.y)*(GALLERY==1?1.:smoothstep(edge.y+1.4,edge.y+.4,l.y)):smoothstep(-.3,.7,l.z));
+        #if !ROAD
+        lit+=beams(o,nn);
+        #endif
         c*=lit;
         gl_FragColor=vec4(c/(1.+c*.18),1.);
         #include <colorspace_fragment>

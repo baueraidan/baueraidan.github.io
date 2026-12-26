@@ -99,7 +99,8 @@ export class Vista {
     this.eye.value.copy(eye);
     this.sea.position.set(eye.x, RIVER - 0.15, eye.z);
     [this.much[0].value, this.much[1].value, this.much[2].value] = [cloud > 0.97 ? 0 : smooth(sea, 0.05, 0.9), smooth(cloud, 0, 0.7), snow];
-    this.sea.visible = this.much[0].value > 0;
+    air.open.value = this.much[0].value;
+    this.sea.visible = air.open.value > 0;
     this.cloud.visible = cloud > 0;
     this.snow.visible = snow > 0;
     // It rises to fill the valley

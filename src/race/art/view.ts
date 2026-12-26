@@ -8,7 +8,7 @@ import { air, light, now } from './air';
 import { CAR_LONG, train } from './built';
 import { car } from './car';
 import { Glows } from './glow';
-import { clamp, lerp, paint, seeded, smooth, wind } from './kit';
+import { beams, clamp, lerp, paint, seeded, smooth, wind } from './kit';
 import { lens } from './lens';
 import { FLORA, nursery } from './plants';
 import { props } from './props';
@@ -330,10 +330,10 @@ export class View {
     const nose = new THREE.Vector3();
     this.world!.place(s + 0.8, x, y + 1.05, nose);
     this.coins.step(dt, this.time, s, road.coins, (s, d, y, out) => this.world!.place(s, d, y, out), (s) => road.at(s).h, (c) => {
-      // Up over any other car that's passing under it
-      let up = 0;
-      for (const v of road.traffic) if (Math.abs(v.x - c.x) < v.width / 2 + 0.7) up = Math.max(up, (v.height + 0.25) * (1 - smooth(Math.abs(v.s - c.s) - v.length / 2, 0.6, 5)));
-      return over ? 0 : up;
+      // Gone while another car's passing through, and back once it has
+      let size = 1;
+      if (!over) for (const v of road.traffic) if (Math.abs(v.x - c.x) < v.width / 2 + 0.9 && c.y < v.height + 0.3) size = Math.min(size, smooth(Math.abs(v.s - c.s) - v.length / 2, 1, 7));
+      return size;
     }, nose, this.camera.quaternion);
     if (!this.ready) this.coins.warm();
   }
@@ -502,6 +502,9 @@ export class View {
     this.beam.visible = heads > 0.02 && !game.over;
     this.shine.visible = heads > 0.02;
     this.rocks.night = heads;
+    const lamp = this.world!.place(s + 2.2, game.x, game.y + 0.8, new THREE.Vector3()), { h } = road.at(s + 2.2);
+    beams.lampAt.value.set(lamp.x, lamp.y, lamp.z, this.beam.visible ? 2.3 * heads : 0);
+    beams.lampTo.value.set(Math.sin(h), -Math.cos(h));
     if (!this.shine.visible) return;
     const p = this.beam.geometry.attributes.position as THREE.BufferAttribute;
     const v = new THREE.Vector3();

@@ -77,8 +77,8 @@ export class Coins {
     this.taken = [];
   }
 
-  /** `place` puts a point on the road, `clear` says how high something there is, and `car` is where the car is. */
-  step(dt: number, time: number, s: number, coins: readonly Coin[], place: (s: number, d: number, y: number, out: THREE.Vector3) => THREE.Vector3, heading: (s: number) => number, over: (c: Coin) => number, car: THREE.Vector3, eye: THREE.Quaternion) {
+  /** `place` puts a point on the road, `room` how big there's room for one to be, 0 to 1, and `car` is where the car is. */
+  step(dt: number, time: number, s: number, coins: readonly Coin[], place: (s: number, d: number, y: number, out: THREE.Vector3) => THREE.Vector3, heading: (s: number) => number, room: (c: Coin) => number, car: THREE.Vector3, eye: THREE.Quaternion) {
     const { m, q, spin, p, size, up, gold, dark, rings } = this;
     const shade = new THREE.Color();
     const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
@@ -87,9 +87,10 @@ export class Coins {
       if (n >= MANY - RINGS) break;
       if (c.s < s - 14 || c.s > s + 230) continue;
       // Growing out of the distance, one after another in a wave
-      const near = smooth(s + 230 - c.s, 0, 60);
+      const near = smooth(s + 230 - c.s, 0, 60) * room(c);
+      if (near < 0.01) continue;
       const wave = time * 3.6 - c.s * 0.11;
-      const high = c.y + 0.98 + Math.sin(wave * 0.8) * 0.07 + over(c);
+      const high = c.y + 0.98 + Math.sin(wave * 0.8) * 0.07;
       q.setFromAxisAngle(up, -heading(c.s)).multiply(spin.setFromAxisAngle(up, wave));
       gold.setMatrixAt(n, m.compose(place(c.s, c.x, high, p), q, size.setScalar(near + 0.001)));
       n++;

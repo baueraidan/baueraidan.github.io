@@ -165,6 +165,7 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
   const material = new THREE.MeshToonMaterial({ ...shared, gradientMap: ramp() });
   material.onBeforeCompile = (s) => {
     s.uniforms.grain = { value: grain() };
+    Object.assign(s.uniforms, beams);
     if (soft) {
       s.uniforms.wind = wind;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wind;').replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -182,7 +183,7 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
       #endif
       vBrush = (modelMatrix * brushAt).xyz;`,
     );
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBrush; uniform sampler2D grain;`).replace(
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBrush; uniform sampler2D grain;${BEAMS}`).replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       vec2 flat2 = vec2(vBrush.x + vBrush.y * .8, vBrush.z - vBrush.y * 1.3);
@@ -191,6 +192,8 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
       diffuseColor.rgb *= 1.0 + ${mixed ? 'vColor.a' : brush.toFixed(2)} * (strokes - .5) * 2.0;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 1.0, .84), wash * .6);`,
     );
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      if (lampAt.w > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * beams(vBrush, inverseTransformDirection(normal, viewMatrix));`);
     if (melts) s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `float far = length(vViewPosition); ${MELT}`);
     if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
@@ -209,6 +212,23 @@ export function flat(options: { map?: THREE.Texture; clear?: boolean; bright?: n
   };
   return share(material);
 }
+
+/** The car's headlights, for whatever stands in them: where they are and how bright, and which way they point. */
+export const beams = { lampAt: { value: new THREE.Vector4() }, lampTo: { value: new THREE.Vector2(0, -1) } };
+/** The light of them on a point facing `n`. A wall alongside takes it at a glance, so it's rounded out to more than it
+ * should be, and it's cut off softly above, as headlights are. The road has its own: see beam() in view.ts. */
+export const BEAMS = `
+uniform vec4 lampAt; uniform vec2 lampTo;
+vec3 beams(vec3 p, vec3 n) {
+  if (lampAt.w <= 0.) return vec3(0.);
+  vec3 r = p - lampAt.xyz;
+  float on = dot(r.xz, lampTo);
+  if (on < .5 || on > 75.) return vec3(0.);
+  float far = length(r), aside = abs(dot(r.xz, vec2(-lampTo.y, lampTo.x)));
+  float cone = smoothstep(1.5, .05, aside / on) * smoothstep(.42, .02, r.y / on);
+  float face = max(-dot(n, r) / far, 0.);
+  return vec3(1., .66, .27) * lampAt.w * cone * sqrt(face) * (1. - .55 * abs(n.y)) * smoothstep(.5, 12., on) * smoothstep(75., 30., on) / (1. + far * far / 700.);
+}`;
 
 /** Seconds, for whatever sways. */
 export const wind = { value: 0 };
