@@ -73,6 +73,8 @@ export const air = {
   fog: now.fog.map((value) => ({ value })),
   /** How much of the open sea shows. */
   open: { value: 0 },
+  /** How far the river's lost in a sea of cloud. */
+  misty: { value: 0 },
   /** How far into a tunnel the car is. */
   inside: { value: 0 },
   /** The suns of the light going and the light coming: where, how tight, what colour, how bright, how big. */

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OTHER, ROAD_HALF, SEEN, type Meet } from '../game';
+import { OTHER, PAINT, ROAD_HALF, SEEN, type Meet } from '../game';
 import type { Region } from '../journey';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bake, blend, FLOW, flowing, glowing, hue, weave, type Bakeds, type Lamp } from './baked';
@@ -12,7 +12,7 @@ import { MAPLES, type Plant } from './plants';
  * city's lights. */
 
 /** What a place knows of the road through it: how much of the place there is, the left edge of whatever's driven on, and the other road. */
-export type Here = { much: (s: number) => number; left: (s: number) => number; meet: Meet | null; both: boolean };
+export type Here = { much: (s: number) => number; /** how much of an edge the road has, where there's nothing by it */ rim: (s: number) => number; left: (s: number) => number; meet: Meet | null; both: boolean };
 export type Place = (g: Ground, site: Site, w: Works, k: Bakeds, here: Here) => Extra;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -23,13 +23,15 @@ export const drum = (a: number, b: number, h: number, n = 8, open = false) => ne
 /** A rod from one place to another. */
 export const rod = (p: THREE.Vector3, q: THREE.Vector3) => new THREE.Matrix4().compose(p.clone().lerp(q, 0.5), new THREE.Quaternion().setFromUnitVectors(UP, q.clone().sub(p).normalize()), V(1, p.distanceTo(q), 1));
 
-/** Every edge there is to the road here, and the other road's while it's on its own. `side` is which way is out. */
-type Edge = { side: number; from: number; to: number; at: (s: number) => number; up: (s: number) => number };
+/** Every edge there is to the road here, and the other road's while it's on its own. `side` is which way is out, and
+ * `nose` how far what stands on it has risen from where the two roads part. */
+type Edge = { side: number; from: number; to: number; at: (s: number) => number; up: (s: number) => number; nose?: (s: number) => number };
 export function edges(g: Ground, { from, to }: Site, here: Here): Edge[] {
-  const flat = () => 0, m = here.meet, list: Edge[] = [{ side: 1, from, to, at: (s) => g.road.edges(s)[1], up: flat }, { side: -1, from, to, at: here.left, up: flat }];
+  const flat = () => 0, m = here.meet, nose = (s: number) => (m && !here.both ? smooth(Math.max(m.from - s, s - m.to) - PAINT, 0, 14) : 1);
+  const list: Edge[] = [{ side: 1, from, to, at: (s) => g.road.edges(s)[1], up: flat }, { side: -1, from, to, at: here.left, up: flat, nose }];
   if (m && !here.both) {
     const [a, b] = [Math.max(from, m.from - SEEN), Math.min(to, m.to + SEEN)], up = (s: number) => g.road.rise(m, s);
-    if (b - a > 1) list.push({ side: 1, from: a, to: b, at: (s) => g.road.other(m, s), up }, { side: -1, from: a, to: b, at: (s) => g.road.other(m, s) - OTHER, up });
+    if (b - a > 1) list.push({ side: 1, from: a, to: b, at: (s) => g.road.other(m, s), up, nose }, { side: -1, from: a, to: b, at: (s) => g.road.other(m, s) - OTHER, up });
   }
   return list;
 }
@@ -247,11 +249,11 @@ const neon: Place = (g, site, _w, k, here) => {
   // Low walls, with a line of light in each
   if (Math.max(a, b) > 0.02) {
     // They rise out of the edge of the road as the city begins
-    const tall = (s: number) => smooth(here.much(s), 0.1, 1);
     const lamps: Lamp[] = [];
     for (const [s, i] of every(0, 10, { from: from - 20, to: to + 20 })) lamps.push({ p: g.place(s, i % 2 ? here.left(clamp(s, from, to)) - 2 : ROAD_HALF + 2, 3), c: hue(i % 4 < 2 ? PINK : CYAN).multiplyScalar(1.6), r: 7 });
     const dim = hue('#5a50b8');
     for (const e of edges(g, site, here)) {
+      const tall = (s: number) => here.rim(s) * smooth(here.much(s), 0.15, 0.65) * (e.nose?.(s) ?? 1);
       put(bake(trim(g, e, [[0.6, -0.1], [0.75, 0.5], [0.95, 1.1], [1.2, 1.16], [1.4, 1.04], [1.6, -1.7], [-1.2, -2.7]], () => hue('#8a86c8'), 2, tall), lamps, dim, 0.9), k.solid);
       const c = e.side < 0 ? PINK : CYAN;
       put(glowing(trim(g, e, [[0.76, 0.62], [0.84, 0.82]], (s) => blend(c, '#fff', 0.2).multiplyScalar(tall(s)), 2, tall), 1.4), k.solid);

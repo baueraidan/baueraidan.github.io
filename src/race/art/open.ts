@@ -269,7 +269,7 @@ const desert: Place = (g, site, w, _k, here) => {
 
 const starry: Place = (g, site, _w, k, here) => {
   const { from, to, group, glow } = site, r = seeded(from * 17 + 9), at = setter(g), lit = new Kit();
-  const tall = (s: number) => smooth(here.much(s), 0.1, 1);
+  const tall = (s: number) => here.rim(s) * smooth(here.much(s), 0.15, 0.65);
   if (Math.max(here.much(from), here.much(to)) > 0.02) for (const e of edges(g, site, here)) {
     // Bright along its edges, and nothing under it
     group.add(new THREE.Mesh(glowing(trim(g, e, [[0.5, 0], [0.62, 0.22], [0.86, 0.26], [1.02, 0.1], [1, -0.4], [0.2, -0.75], [-2, -0.95]], (s, i) => blend(i < 4 ? '#eef4ff' : '#8a7af0', '#ffc0ea', 0.5 + 0.5 * Math.sin(s * 0.03)).multiplyScalar(0.12 + 0.88 * tall(s)), 2, tall), 1.35), k.solid));
@@ -308,14 +308,16 @@ export function isle(kind: number, cols = 18) {
 const islands: Place = (g, site, w, _k, here) => {
   const { from, to, group } = site, r = seeded(from * 19 + 10), at = setter(g), kit = new Kit(), more = nothing(), v = V();
   const alone = here.meet && !here.both;
-  if (Math.min(here.much(from), here.much(to)) > 0.99) {
+  if (Math.max(here.much(from), here.much(to)) > 0.45) {
+    // It comes up as a bridge from the land before, and the first of them out of that
+    const up = (s: number) => -1.6 * (1 - smooth(here.much(s), 0.42, 0.75));
     // How far into an island this is, and how big it is here
-    const into = (s: number) => { const q = ((s % AGAIN) + AGAIN) % AGAIN; return Math.min(q, AGAIN - q) - GAP / 2; };
+    const into = (s: number) => { const q = ((s % AGAIN) + AGAIN) % AGAIN; return Math.min(Math.min(q, AGAIN - q) - GAP / 2, (here.much(s) - 0.78) * 150); };
     const full = (s: number) => Math.sqrt(clamp(into(s) / 26, 0, 1) * (2 - clamp(into(s) / 26, 0, 1)));
     const bay = (s: number) => clamp((Math.round(s / 6) % 2 ? 1 : 0.86) * 1, 0, 1);
     const wide = (s: number, side: number) => 1.15 + full(s) * ((side < 0 && alone ? 2.4 : 4.6 + 6.5 * fbm(s * 0.045 + side * 9, 3, 3)) + 0.4 * bay(s)), deep = (s: number) => 0.5 + full(s) * (9 + 9 * fbm(s * 0.03, 7, 3));
     const E = (s: number, side: number) => (side < 0 ? here.left(s) : g.road.edges(s)[1]);
-    const lines = 24, top = (s: number, side: number, t: number) => 0.02 + (into(s) > 0 ? 0.55 * smooth(t, 0, 0.5) * full(s) * (0.5 + noise(s * 0.2, side * 4 + t * 3)) : -0.1) - 0.35 * smooth(t, 0.86, 1);
+    const lines = 24, top = (s: number, side: number, t: number) => 0.02 + (into(s) > 0 ? 0.55 * smooth(t, 0, 0.5) * full(s) * (0.5 + noise(s * 0.2, side * 4 + t * 3)) : -0.1) - 0.35 * smooth(t, 0.86, 1) + up(s);
     for (const side of [-1, 1]) group.add(new THREE.Mesh(weave(g.place.bind(g), {
       rows: lines, cols: 5, at: (i, j) => { const s = from + i * 2, t = j / 5; return [s, E(s, side) + side * lerp(0.9, wide(s, side), t), top(s, side, t)]; },
       tone: (s, d) => blend('#62ae3e', '#c0e264', fbm(s * 0.16, d * 0.16, 3) * 1.5 - 0.25).lerp(hue('#e8c4a0'), into(s) < 1 ? 0.6 : 0),
@@ -325,7 +327,7 @@ const islands: Place = (g, site, w, _k, here) => {
       at: (i, j) => {
         const s = from + i * 2, u = (j / 16) * 2 - 1, side = u < 0 ? -1 : 1, a = Math.abs(u), rim = E(s, side) + side * wide(s, side), mid = (E(s, -1) + E(s, 1)) / 2, k = a ** 0.75;
         const rough = 0.8 + 0.4 * noise(s * 0.21, j * 0.7);
-        return [s, lerp(mid, rim, k), a > 0.99 ? top(s, side, 1) : -0.6 - deep(s) * (1 - a ** 2.2) * rough];
+        return [s, lerp(mid, rim, k), a > 0.99 ? top(s, side, 1) : up(s) - 0.6 - deep(s) * (1 - a ** 2.2) * rough];
       },
       tone: (s, d, y) => blend('#80606a', '#d8ac92', noise(s * 0.18 + y * 0.35, d * 0.3)).lerp(hue('#8c88c4'), smooth(-y, 4, 16) * 0.55),
     }), w.solid));
@@ -333,11 +335,12 @@ const islands: Place = (g, site, w, _k, here) => {
     for (const side of [-1, 1]) for (let s = from; s < to; s += 2) {
       const d = E(s, side) + side * 0.95;
       if (into(s + 1) < 0) {
-        kit.add(new THREE.BoxGeometry(0.22, 1.3, 0.22), '#b0683c', at(s + 1, d, 0.55));
-        for (const y of [0.6, 1.08]) kit.add(new THREE.BoxGeometry(0.14, 0.14, 2.06), '#d08a50', at(s + 1, d, y));
+        if (here.much(s + 1) < 0.42) continue;
+        kit.add(new THREE.BoxGeometry(0.22, 1.3, 0.22), '#b0683c', at(s + 1, d, 0.55 + up(s + 1)));
+        for (const y of [0.6, 1.08]) kit.add(new THREE.BoxGeometry(0.14, 0.14, 2.06), '#d08a50', at(s + 1, d, y + up(s + 1)));
       } else if (r() < 0.62) { const z = 0.28 + r() ** 2 * 0.55; kit.add(stone(z, s, 0.4, 1), (_x, y) => blend('#a49aa0', '#f4ece0', smooth(y / z, -0.5, 0.7)), at(s + r(), d + side * (0.5 + r() * 0.6), top(s, side, 0.2) + z * 0.25, r() * 6)); }
     }
-    if (into(from) < 1 || into(to) < 1) for (const d of [-4, 0, 4]) for (let s = from; s < to; s += 4) if (into(s + 2) < 3) kit.add(new THREE.BoxGeometry(0.6, 0.7, 4.1), '#a86a40', at(s + 2, d, -0.55));
+    if (into(from) < 1 || into(to) < 1) for (const d of [-4, 0, 4]) for (let s = from; s < to; s += 4) if (into(s + 2) < 3) kit.add(new THREE.BoxGeometry(0.6, 0.7, 4.1), '#a86a40', at(s + 2, d, -0.55 + up(s + 2)));
     // Blossom over the edge
     for (const side of [-1, 1]) for (let i = 0; i < 9; i++) {
       const s = from + r() * 48, room = wide(s, side);
@@ -348,7 +351,7 @@ const islands: Place = (g, site, w, _k, here) => {
       else more.bush.push(tree(v, 0.35 + r() * 0.4, r() * 7));
     }
     // The other road's a ledge of its own
-    if (alone) for (const e of edges(g, site, here).slice(2)) group.add(new THREE.Mesh(trim(g, e, [[0.9, -0.02], [1.6, 0.3], [2.1, 0.05], [1.7, -1], [-1.4, -2.6], [-4.2, -3.2]], (_s, i) => hue(i < 3 ? '#86c04c' : '#a8848a')), w.solid));
+    if (alone) for (const e of edges(g, site, here).slice(2)) group.add(new THREE.Mesh(trim(g, e, [[0.9, -0.02], [1.6, 0.3], [2.1, 0.05], [1.7, -1], [-1.4, -2.6], [-4.2, -3.2]], (_s, i) => hue(i < 3 ? '#86c04c' : '#a8848a'), 2, (s) => 1 + up(s) / 1.6), w.solid));
   }
   // Others off to the sides, some with water falling from them
   for (const [s0, i] of every(12, 31, site)) for (const side of [-1, 1]) {

@@ -41,7 +41,7 @@ const outline = (grow: number) => Array.from({ length: 25 }, (_, i) => {
 /** Lit for every pixel, in the road's own terms: along it, across it, above it. */
 function inside(what: 'lining' | 'road' | 'plain', gallery: boolean) {
   return share(new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
+    side: THREE.DoubleSide, transparent: what === 'road' && !gallery,
     uniforms: { grain: { value: grain() }, sun: air.sun, sunlight: air.sunlight, skylight: air.skylight, ...beams },
     // `more` is how far it is to the end, and which way the road faces
     vertexShader: 'attribute vec3 loc; attribute vec4 color; attribute vec2 more; varying vec3 l, n, t, w, o; varying vec2 m; varying float far; void main(){ o=position; l=loc; n=normal; t=color.rgb; m=more; vec4 q=viewMatrix*vec4(position,1.); w=q.xyz; far=length(w); gl_Position=projectionMatrix*q; }',
@@ -123,6 +123,10 @@ function inside(what: 'lining' | 'road' | 'plain', gallery: boolean) {
         #endif
         c*=lit;
         gl_FragColor=vec4(c/(1.+c*.18),1.);
+        #if ROAD && !GALLERY
+        // It gives way to the road outside
+        gl_FragColor.a=smoothstep(2.,20.,min(l.x,m.x)+(g1-.5)*9.);
+        #endif
         #include <colorspace_fragment>
       }`,
   }));

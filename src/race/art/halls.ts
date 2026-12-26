@@ -544,7 +544,7 @@ function cave(m: Mark, g: Ground, s: number, j: number) {
   const r = big * (1 + rough * smooth(i, 0, 30) * (0.34 * (fbm(s * 0.045 + 7, k * 0.13, 4) - 0.5) + 0.06 * (noise(s * 0.3, k * 0.6) - 0.5))), [d, y] = [ax * r, UP + (ay - UP) * r];
   if (j >= KERB && j <= n - KERB) return { d, y };
   const side = j < KERB ? 1 : -1, t = (side > 0 ? j : n - j) / KERB, start = side > 0 ? g.road.edges(s)[1] : g.road.edges(s)[0];
-  return { d: lerp(start + side * 0.8, d, t), y: lerp(-0.12, y, t ** 2) + 0.3 * noise(s * 0.4, side * t * 3) * t };
+  return { d: lerp(start + side * 0.8, d, t), y: lerp(-0.12, y, t ** 2) + 0.3 * noise(s * 0.4, side * t * 3) * smooth(t, 0.3, 1) };
 }
 const reef: Build = (m, g, site, w, k, day) => {
   const { from, to, group, glow } = site, at = setter(g), r = seeded(from * 7 + 3);
@@ -558,9 +558,10 @@ const reef: Build = (m, g, site, w, k, day) => {
     const edge = (s: number) => (side < 0 ? -g.road.edges(s)[0] : g.road.edges(s)[1]);
     const line = [[0.75, 0], [0.95, 0.5], [1.5, 0.56], [2.6, 0.3], [TUBE - ROAD_HALF - 0.6, 0.1]] as const;
     // They come up out of the sand, and their light with them
-    const rise = (s: number) => smooth(inward(m, s), 104, 140), sand = (s: number, d: number) => blend('#c08a58', '#8a6a5a', noise(s * 0.4, d)).lerp(pale, smooth(inward(m, s), 100, 136));
-    put(bake(weave(g.place.bind(g), { rows: 24, cols: 4, to: (s) => g.place(s, 0, 5), at: (i, j) => { const s = from + i * 2; return [s, side * (edge(s) + line[j]![0]), line[j]![1] * rise(s) - 0.7 * (1 - rise(s))]; }, tone: (s, d) => sand(s, d) }), [], (n) => blend('#4c8cb0', '#c8f4ff', n.y * 0.6 + 0.4)), k.solid);
-    put(glowing(weave(g.place.bind(g), { rows: 24, cols: 1, to: (s) => g.place(s, 0, 5), at: (i, j) => { const s = from + i * 2; return [s, side * (edge(s) + 0.84 + j * 0.05), (0.26 + j * 0.14) * rise(s) - 0.1 * (1 - rise(s))]; }, tone: (s) => hue('#8ffff0').multiplyScalar(rise(s)) }), 1.2), k.solid);
+    // From outside the road's edge, not up through it
+    const rise = (s: number) => smooth(inward(m, s), 104, 140), away = (s: number) => 0.75 * (1 - smooth(rise(s), 0.55, 1)), below = (s: number) => 0.7 * (1 - smooth(rise(s), 0, 0.6)), sand = (s: number, d: number) => blend('#c08a58', '#8a6a5a', noise(s * 0.4, d)).lerp(pale, smooth(inward(m, s), 100, 136));
+    put(bake(weave(g.place.bind(g), { rows: 24, cols: 4, to: (s) => g.place(s, 0, 5), at: (i, j) => { const s = from + i * 2; return [s, side * (edge(s) + line[j]![0] + away(s)), line[j]![1] * rise(s) - below(s)]; }, tone: (s, d) => sand(s, d) }), [], (n) => blend('#4c8cb0', '#c8f4ff', n.y * 0.6 + 0.4)), k.solid);
+    put(glowing(weave(g.place.bind(g), { rows: 24, cols: 1, to: (s) => g.place(s, 0, 5), at: (i, j) => { const s = from + i * 2; return [s, side * (edge(s) + 0.84 + j * 0.05 + away(s)), (0.26 + j * 0.14) * rise(s) - below(s)]; }, tone: (s) => hue('#8ffff0').multiplyScalar(rise(s)) }), 1.2), k.solid);
   }
   const hoops = new Kit();
   const hoop = (s: number, big: number, thick: number, color: string, into = hoops) => into.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc(26, big).map(([d, y]) => g.place(s, d, y))), 34, thick, 5), color);

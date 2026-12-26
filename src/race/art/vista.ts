@@ -30,9 +30,9 @@ export class Vista {
     const dust = { value: grain() };
     this.sea = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       transparent: true,
-      uniforms: { grain: dust, much: this.much[0], deep: air.deep, shoal: air.shoal, shine: air.shine, time: this.time, cuts: this.cuts, cut: this.cut },
+      uniforms: { grain: dust, much: this.much[0], deep: air.deep, shoal: air.shoal, shine: air.shine, misty: air.misty, mist: air.fog[1]!, time: this.time, cuts: this.cuts, cut: this.cut },
       vertexShader: 'varying vec3 p, eye; void main(){ vec4 w=modelMatrix*vec4(position,1.); p=w.xyz; vec4 q=viewMatrix*w; eye=q.xyz; gl_Position=projectionMatrix*q; }',
-      fragmentShader: `uniform sampler2D grain; uniform vec3 deep,shoal,shine,cuts[${POINTS}]; uniform float much,time,cut; varying vec3 p, eye;
+      fragmentShader: `uniform sampler2D grain; uniform vec3 deep,shoal,shine,mist,cuts[${POINTS}]; uniform float much,time,cut,misty; varying vec3 p, eye;
         void main(){
           if(cut>0.) for(int i=0;i<${POINTS - 1};i++) if(cuts[i].z>.5){ vec2 a=cuts[i].xy,b=cuts[i+1].xy-a,d=p.xz-a-b*clamp(dot(p.xz-a,b)/dot(b,b),0.,1.); if(dot(d,d)<1300.) discard; }
           float far=length(eye);
@@ -40,7 +40,8 @@ export class Vista {
           vec3 c=mix(shoal,deep,smoothstep(40.,190.,far+(r-.5)*70.));
           c=mix(c,shine,smoothstep(.6,.76,r)*.55*smoothstep(1400.,60.,far));
           c=mix(c,shine,smoothstep(350.,1900.,far)*.72);
-          gl_FragColor=vec4(c,much);
+          // Lost in the mist where there's cloud over it
+          gl_FragColor=vec4(mix(c,mist*(.92+.16*r),misty),much);
           #include <colorspace_fragment>
         }`,
     }));
@@ -115,6 +116,7 @@ export class Vista {
     this.sea.position.set(eye.x, RIVER - 0.15, eye.z);
     [this.much[0].value, this.much[1].value, this.much[2].value] = [cloud > 0.995 ? 0 : smooth(sea, 0.05, 0.9), cloud, snow];
     air.open.value = this.much[0].value;
+    air.misty.value = smooth(cloud, 0, 0.3);
     this.sea.visible = air.open.value > 0;
     this.cloud.visible = cloud > 0;
     this.snow.visible = snow > 0;

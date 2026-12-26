@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LANE, ROAD_HALF } from '../game';
+import { LANE, OTHER, PAINT, ROAD_HALF } from '../game';
 import { BEAMS, beams, clamp, grain, Kit, MELT, share, smooth, wind } from './kit';
 
 /** What the great halls and the night streets are made of: colour that already holds its light, worked out once where
@@ -55,7 +55,8 @@ export function bakeds() {
           net=smoothstep(.5,1.6,net)*(1.-smoothstep(60.,130.,far)); k=k*(.86+.5*net)+vec3(.08,.2,.19)*net*min(f.z,1.4); if(f.w>3.2) thick=smoothstep(0.,1.,f.z+(h-.5)*.7*(1.-smoothstep(.7,1.,f.z)));
         } else if(f.w<4.5){
           // Glass over a stream of stars, bright along its edges
-          float x=f.x, e=abs(x)/(${(ROAD_HALF + 0.75).toFixed(2)}+step(4.2,f.w)*4.); float a=texture2D(grain,vec2(x*.035,f.y*.0045)).g, b=texture2D(grain,vec2(x*.09+a*.2,f.y*.011)).b;
+          // It's wider by the other road where they run as one, and less than 4 is that road by itself
+          float x=f.x, own=step(f.w,3.9), more=max(f.w-4.,0.)*12.; float e=max(1.-(mix(${(ROAD_HALF + 0.75).toFixed(2)}+more,${(OTHER / 2 + 0.75).toFixed(2)},own)-abs(x+mix(more,${(ROAD_HALF + (PAINT / 21) ** 2 + OTHER / 2).toFixed(2)},own)))/${(ROAD_HALF + 0.75).toFixed(2)},0.); float a=texture2D(grain,vec2(x*.035,f.y*.0045)).g, b=texture2D(grain,vec2(x*.09+a*.2,f.y*.011)).b;
           vec3 s=mix(vec3(.05,.055,.27),vec3(.24,.12,.55),smoothstep(.3,.7,a)); s=mix(s,vec3(.1,.38,.72),smoothstep(.5,.85,b)*.75)+vec3(1.,.5,.75)*smoothstep(.62,.9,a)*.35;
           s+=vec3(.95,.95,1.)*(speck(vec2(x*1.5,f.y*.85),.62)+speck(vec2(x*3.1+7.,f.y*1.9),.7)*.7*smoothstep(90.,20.,far));
           s+=mix(vec3(.55,.85,1.),vec3(1.,.8,.95),.5+.5*sin(f.y*.03))*(smoothstep(.86,1.,e)*.9+smoothstep(.45,1.,e)*.14);
