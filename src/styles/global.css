@@ -17,6 +17,9 @@
 
   --paper: #fff;
   --fog: #f6f7fb;
+  /* Behind the footer. Sections take turns between the two above, starting with paper,
+     so this is paper after an even number of projects, and fog after an odd one. */
+  --ground: var(--paper);
   --placeholder: #e3e5eb;
   --ink: #23262f;
   --ink-2: #5a5f6d;
@@ -54,9 +57,9 @@ html {
   /* Only seen when pulling past the ends of the page: sky above, footer below. */
   background: var(--dusk);
 }
-html[data-past-sky] { background: var(--fog); }
+html[data-past-sky] { background: var(--ground); }
 body {
-  background: var(--fog);
+  background: var(--ground);
   color: var(--ink);
   font: 400 1.0625rem / 1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;

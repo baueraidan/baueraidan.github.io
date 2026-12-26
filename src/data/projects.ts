@@ -12,6 +12,17 @@ export interface Project {
 
 export const projects: Project[] = [
   {
+    title: 'One More Run',
+    start: 2026,
+    platforms: ['Web'],
+    subtitle: 'Endless racing game',
+    text: [
+      'One More Run is a casual racing game set on a winding cliffside road. Weave through traffic, drift around corners for a boost, and hit the ramps to flip over whatever’s in the way. The road is different every time, and it only gets harder.',
+      'It’s drawn in real time in the browser, and works on phones and computers.',
+    ],
+    links: [{ name: 'Play', href: '/one-more-run' }],
+  },
+  {
     title: 'Grok Voice',
     start: 2026,
     end: 'Present',

@@ -3,6 +3,9 @@
 .screen { position: absolute; inset: calc(var(--up) * -100cqw) auto auto 0; width: calc(var(--w) * 1px); height: calc(var(--w) * var(--tall, 19.5 / 9) * 1px); transform-origin: 0 0; scale: var(--fit, 1); overflow: hidden; line-height: 1; user-select: none; }
 .screen .fill { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
+/* One More Run: a video, already the phone's shape */
+[data-screen='one-more-run'] { --tall: calc(16 / 9); }
+
 /* Starlink */
 [data-screen='starlink'] { background: #0b0b0b; }
 .sx text { font-family: var(--screen-din); fill: #fff; font-weight: 400; }

@@ -11,14 +11,22 @@ const TAKEN = 0.34;
 
 type Taken = { x: number; up: number; s: number; age: number };
 
-/** A gold coin: a raised rim, and a maple leaf on each face. */
+/** A gold coin: a raised rim, and a star on each face. */
 function shape() {
   const rim = new THREE.LatheGeometry([[0.47, -0.05], [0.49, -0.085], [0.59, -0.085], [R, -0.055], [R, 0.055], [0.59, 0.085], [0.49, 0.085], [0.47, 0.05]].map(([x, y]) => new THREE.Vector2(x, y)), 30).rotateX(Math.PI / 2);
   const face = new THREE.CylinderGeometry(0.48, 0.48, 0.09, 30).rotateX(Math.PI / 2);
-  // Tips and notches of the right half, from the top round to the stalk
-  const half = [[0, 0.38], [0.07, 0.2], [0.17, 0.25], [0.16, 0.12], [0.36, 0.13], [0.25, 0], [0.29, -0.09], [0.1, -0.12], [0.03, -0.14], [0.03, -0.33]] as const;
-  const leaf = new THREE.Shape([...half, ...[...half].reverse().slice(0, -1).map(([x, y]) => [-x, y] as const)].map(([x, y]) => new THREE.Vector2(x, y)));
-  const raised = new THREE.ExtrudeGeometry(leaf, { depth: 0.15, bevelEnabled: false }).translate(0, 0, -0.075);
+  // Five points and the notches between, plump and a little rounded so it reads small and at speed
+  const corners = Array.from({ length: 10 }, (_, i) => new THREE.Vector2(0, i % 2 ? 0.2 : 0.4).rotateAround(new THREE.Vector2(), (i / 10) * Math.PI * 2));
+  const star = new THREE.Shape();
+  corners.forEach((c, i) => {
+    const near = (o: THREE.Vector2) => c.clone().lerp(o, i % 2 ? 0 : 0.16);
+    const [a, b] = [near(corners[(i + 9) % 10]!), near(corners[(i + 1) % 10]!)];
+    if (i) star.lineTo(a.x, a.y);
+    else star.moveTo(a.x, a.y);
+    if (!(i % 2)) star.quadraticCurveTo(c.x, c.y, b.x, b.y);
+  });
+  star.closePath();
+  const raised = new THREE.ExtrudeGeometry(star, { depth: 0.15, bevelEnabled: false, curveSegments: 3 }).translate(0, 0, -0.075);
   const parts = [rim, face, raised].map((g) => (g.index ? g.toNonIndexed() : g));
   const tones = [new THREE.Color('#ffc02e'), new THREE.Color('#e08a12'), new THREE.Color('#ffd65c')];
   parts.forEach((g, i) => {

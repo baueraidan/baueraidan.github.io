@@ -12,6 +12,7 @@ interface Props {
 const { screen } = Astro.props;
 /** How wide each was drawn, and how far to raise it, in phone widths, so that it's centred above the wave. */
 const sizes: Record<string, [width: number, up?: number]> = {
+  'one-more-run': [576],
   'grok-voice': [402],
   starlink: [402],
   facefuse: [427.5],
