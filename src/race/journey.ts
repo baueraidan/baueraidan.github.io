@@ -130,10 +130,10 @@ export class Journey {
 
   private site(c: { start: number; end: number; dir: number }, since: number, known: number) {
     const { road, random } = this;
-    // What a roof or a bridge can't have in it: anything jumped, anything lying across, or a lane gone. Traffic's welcome.
+    // What a roof or a bridge can't have in it: anything jumped, anything lying across or falling on it, or a lane gone. Traffic's welcome.
     const things = [
       ...road.ramps.map((r) => [r.s - 70, r.s + 210] as const), ...road.blocks.map((b) => [b.s - 40, b.s + 40] as const),
-      ...road.narrows.map((n) => [n.start - 30, n.end + 90] as const),
+      ...road.narrows.map((n) => [n.start - 30, n.end + 90] as const), ...road.rocks.map((r) => [r.s - 170, r.s + 45] as const),
     ].sort((a, b) => a[0] - b[0]);
     const clear: [number, number][] = [];
     // Only from the corner before: anything earlier may have been forgotten already.

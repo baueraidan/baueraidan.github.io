@@ -2,7 +2,7 @@ import { specks } from './ready';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LIMIT, Road, TUNING, type Coin, type Game, type Vehicle } from '../game';
+import { baseSpeed, LIMIT, Road, tumble, TUNING, type Coin, type Game, type Vehicle } from '../game';
 import type { Region } from '../journey';
 import { air, light, now } from './air';
 import { CAR_LONG, train } from './built';
@@ -15,6 +15,7 @@ import { props } from './props';
 import { DEEP } from './pit';
 import { Bits } from './bits';
 import { Coins } from './coins';
+import { Rocks } from './rocks';
 import { Shade } from './shade';
 import { sky } from './sky';
 import { Magic } from './magic';
@@ -169,6 +170,8 @@ export class View {
   private shadows = new Shade();
   private bits = new Bits();
   private coins = new Coins();
+  private rocks = new Rocks();
+  private stopped = 0; // seconds since the end, as they're felt
   private wreck: Wreck | null = null;
   private loose = new Map<number, Body>(); // wheels that have come off
   private stare = new THREE.Vector3(); // what the eye's on
@@ -222,7 +225,7 @@ export class View {
     scene.add(this.pivot);
     this.magic = new Magic(this.random);
     scene.add(this.magic.root);
-    scene.add(this.shadows.mesh, this.bits.root, this.coins.root);
+    scene.add(this.shadows.mesh, this.bits.root, this.coins.root, this.rocks.root);
 
     const c = new THREE.Color();
     for (const shape of this.grow.leaves) {
@@ -335,6 +338,25 @@ export class View {
     if (!this.ready) this.coins.warm();
   }
 
+  /** Boulders on their way down, with dust off the hill and a burst of it where they land. */
+  private topple({ road, s, speed }: Game) {
+    const { world, random: r, rocks } = this;
+    const [p, v, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
+    const lit = new THREE.Color().setRGB(0.25, 0.25, 0.28).lerp(new THREE.Color(1, 1, 1), clamp(now.sunI / 3.1, 0, 1));
+    rocks.step(road.rocks, s, this.stopped, (s, d, y, out) => world!.place(s, d, y, out), (s) => road.at(s).h, (from, x, size, landed) => {
+      // Carried along with it a little way
+      const { h } = road.at(from), on = new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)).multiplyScalar(speed * (1 - TUNING.rocks.near));
+      for (let i = 0; i < (landed ? 24 : 8); i++) {
+        const a = r() * Math.PI * 2, out = landed ? size * (0.7 + r() * 0.5) : r() * 1.6;
+        world!.place(from + Math.sin(a) * out, x + Math.cos(a) * out, landed ? 0.3 + r() * 0.5 : TUNING.rocks.high + r() * 2, p);
+        v.set(Math.cos(a) * 5, 0.6 + r() * 2, Math.sin(a) * 5).multiplyScalar(landed ? 1 : 0.35).addScaledVector(on, landed ? 0.32 : 0.45);
+        this.puffs.add(p, v, c.set('#e2d3bb').multiplyScalar(0.88 + r() * 0.16).multiply(lit), { size: 0.9 + r() * 0.9, grow: 2.6, life: 0.3 + r() * 0.2, solid: 0.5 });
+      }
+      if (landed) this.jolt(0.28);
+    });
+    if (!this.ready) rocks.warm();
+  }
+
   private lay(game: Game) {
     return new Land(game.road, game.seed);
   }
@@ -356,6 +378,8 @@ export class View {
     this.magic.clear();
     this.bits.clear();
     this.coins.clear();
+    this.rocks.clear();
+    this.stopped = 0;
     this.wreck = null;
     this.loose.clear();
     this.mine.reset();
@@ -373,6 +397,7 @@ export class View {
     if (game.over && this.begun) {
       this.ended += dt;
       dt = this.crash(game, dt);
+      this.stopped += dt;
     }
     const done = this.world!.update(game.s, !this.begun);
     if (!this.able) {
@@ -393,6 +418,7 @@ export class View {
     this.air(game, dt);
     this.puffs.step(dt, !this.begun);
     this.scatter(game, dt);
+    this.topple(game);
     if (this.begun) this.bits.step(dt, this.camera.position, (p) => this.ground(game, p));
     this.renderer.info.reset();
     this.pivot.updateMatrixWorld();
@@ -475,6 +501,7 @@ export class View {
     const heads = Math.max(now.heads, air.inside.value * 0.35) * (game.fell ? 0 : 1);
     this.beam.visible = heads > 0.02 && !game.over;
     this.shine.visible = heads > 0.02;
+    this.rocks.night = heads;
     if (!this.shine.visible) return;
     const p = this.beam.geometry.attributes.position as THREE.BufferAttribute;
     const v = new THREE.Vector3();
@@ -516,6 +543,13 @@ export class View {
       const [lo, hi] = [Math.max(b.from, -LIMIT), Math.min(b.to, LIMIT)];
       const n = Math.max(Math.round((hi - lo) / 2.2), 1);
       for (let i = 0; i <= n; i++) gleams.disc(world!.place(b.s - b.length / 2 - 0.4, lo + ((hi - lo) * i) / n, 1, v), 1.6, '#ff7a2a', 0.9 * near);
+    }
+    // Where a boulder's coming down, brighter as it does
+    for (const r of road.rocks) {
+      const at = tumble(r, (r.s - s) / baseSpeed(r.s) - this.stopped);
+      if (!at || at.s < s - 6 || at.s > s + 300) continue;
+      const near = heads * (at.since < 0 ? smooth(at.since, -TUNING.rocks.fall, -0.3) : 1);
+      gleams.pool((x, y) => world!.place(at.s + y * r.size * 3.4, (at.since < 0 ? r.land : at.x) + x * r.size * 1.8, 0.1), '#ff7a2a', 1.3 * near);
     }
     gleams.fill(this.shine.geometry, 320);
   }

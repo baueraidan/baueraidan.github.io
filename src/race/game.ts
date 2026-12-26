@@ -3,7 +3,7 @@
  * seconds, `s` is distance along the middle of the road and `x` is across it, right positive. */
 
 /** Add one whenever it gets harder or easier: best times are kept for each, so everyone starts afresh. */
-export const DIFFICULTY = 3;
+export const DIFFICULTY = 4;
 
 /** Everything worth adjusting by feel. */
 export const TUNING = {
@@ -57,16 +57,29 @@ export const TUNING = {
   taper: 50,
   /** How far in the road is half as hard as it gets, more or less. */
   harder: 2200,
-  /** Past here, about two minutes in, it goes on getting harder, most of the way over the next `over` metres:
+  /** Past here, about 80 seconds in, it goes on getting harder, most of the way over the next `over` metres:
    * faster, tighter, and with more jumps one straight after another. */
   late: {
-    from: 9000, over: 18000, speed: 24, gap: 0.55, row: 0.15, across: 0.05, pair: 0.15, change: 0.35, truck: 0.15, rows: 3,
+    from: 6000, over: 12000, speed: 24, gap: 0.55, row: 0.15, across: 0.05, pair: 0.15, change: 0.35, truck: 0.15, rows: 3,
     /** How far the way through swings: less chance of stopping in the middle. */
     swing: 0.35,
     /** Chance that a jump leads to another, and seconds from one to the next, at first and at the hardest. */
     again: [0.2, 0.75], hop: [3.2, 2.65],
     /** Chance of a car in a corner, on top of the usual. */
     corner: 0.4,
+  },
+  /** And past here it never stops: the time between things goes on shrinking, by `most` in the end, half of that `half` metres on. */
+  endless: { from: 30000, half: 60000, most: 0.25 },
+  /** Boulders off the hill, from about three minutes in and more of them over the next `over` metres. One lands `land`
+   * seconds before it's reached, after `fall` in the air, then bounds along its lane or across to the one on its right. */
+  rocks: {
+    from: 14500, over: 14000, size: [1.6, 1.95], land: 0.95, fall: 1.5, high: 19, straight: 0.35, gravity: 17,
+    /** How near it stays, as a share of how far off the place it's met is. Like the traffic, or it'd be too far off to see. */
+    near: 0.5,
+    /** Chances, at first and at the hardest: a fall in place of a pack, a car beside one, one among the cars. Seconds from one to the next. */
+    chance: [0.3, 0.45], car: [0, 0.6], among: [0, 0.4], apart: [1.55, 1.05],
+    /** Seconds till the next row after one, so that no car drives through it. */
+    room: 0.56,
   },
   /** A second road that comes alongside, its traffic coming the other way. Not before `first` metres, then with so many
    * sections between. This side is shut so many times, so many seconds apart, at first and at the hardest. */
@@ -122,6 +135,8 @@ export type Meet = { from: number; to: number; close: number };
 export type Block = { s: number; from: number; to: number; kind: 'tree' | 'hole' | 'rocks' | 'fallen'; length: number; /** the ramp over it, if it's all the way across */ ramp: Ramp | null; /** where there's a way past */ open: number; beside: boolean };
 /** `s` is its foot. */
 export type Ramp = { s: number; x: number };
+/** A boulder: `x` is where it is when the car gets there, and `land` where it comes down. */
+export type Rock = { s: number; x: number; land: number; size: number; beside: boolean };
 export type Corner = { start: number; end: number; /** 1 right, -1 left */ dir: 1 | -1; /** the hill hides what's round it */ blind: boolean };
 /** A stretch without its left (-1) or right (1) lane, closing from `start` and open again a taper after `end`. */
 export type Narrow = { start: number; end: number; side: -1 | 1 };
@@ -134,11 +149,44 @@ export type Event =
   | { type: 'boost'; tier: number }
   | { type: 'crash'; why: string };
 
-/** 0 for the first two minutes or so, then towards 1. */
+/** 0 for the first 80 seconds or so, then towards 1. */
 export const lateness = (s: number) => 1 - Math.exp(-Math.max(s - T.late.from, 0) / T.late.over);
 export const baseSpeed = (s: number) => T.speed.top - (T.speed.top - T.speed.start) * Math.exp(-Math.max(s, 0) / T.speed.ramp) + T.late.speed * lateness(s);
 /** 0 to 1. */
 export const hardness = (s: number) => 1 - Math.exp(-Math.max(s, 0) / T.harder);
+/** What the time between things is cut to. It never settles. */
+export const squeeze = (s: number) => {
+  const { from, half, most } = T.endless, d = Math.max(s - from, 0);
+  return 1 - (most * d) / (d + half);
+};
+/** 0 until there are boulders, then towards 1. */
+export const rockiness = (s: number) => 1 - Math.exp(-Math.max(s - T.rocks.from, 0) / T.rocks.over);
+/** Where a boulder is so many seconds before it's reached: along the road and across it, how far its foot is off the
+ * ground, how far it has turned, and how long since it landed, which is less than none while it's in the air. Null before
+ * it falls. */
+export function tumble({ s: met, x, land }: Pick<Rock, 's' | 'x' | 'land'>, away: number) {
+  const { land: at, fall, high, gravity, near } = T.rocks;
+  const s = met - away * baseSpeed(met) * (1 - near);
+  const since = at - away;
+  if (since < -fall) return null;
+  if (since < 0) {
+    const f = since / fall + 1;
+    const start = -ROAD_HALF - 11;
+    return { s, x: start + (land - start) * f, y: high * (1 - f * f), turn: f * 7, since };
+  }
+  // On at a steady pace to where it's met, and a little further
+  const pace = (x - land) / at;
+  const on = Math.min(since, at) + 0.45 * (1 - Math.exp(-Math.max(since - at, 0) / 0.45));
+  let y = 0, t = since;
+  for (const hop of [0.5, 0.36, 0.26, 0.18]) {
+    if (t < hop) {
+      y = (gravity / 2) * t * (hop - t);
+      break;
+    }
+    t -= hop;
+  }
+  return { s, x: land + pace * on, y, turn: 7 + since * 9, since };
+}
 const mix = ([a, b]: readonly [number, number], t: number) => a + (b - a) * t;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -168,6 +216,7 @@ export class Road {
   narrows: Narrow[] = [];
   coins: Coin[] = [];
   meets: Meet[] = [];
+  rocks: Rock[] = [];
   private due = 0; // sections before the next of those
   /** Where the way through is, as it's laid. */
   private way: { s: number; x: number; ramp?: boolean }[] = [];
@@ -301,6 +350,7 @@ export class Road {
       this.corners = this.corners.filter((c) => c.end > from);
       this.bends = this.bends.filter((b) => b.end > from);
       this.meets = this.meets.filter((m) => m.to + SEEN + 60 > from);
+      this.rocks = this.rocks.filter((r) => r.s > from);
     }
   }
 
@@ -339,7 +389,7 @@ export class Road {
     const v = baseSpeed(from);
     const M = T.meet;
     const first = !this.meets.length && from < M.first * 2;
-    let s = this.pack(from + v * 1.6, 2, hard, [-1, 0, 1]);
+    let s = this.pack(from + v * 1.6, 2, hard, [-1, 0, 1], false);
     // The land's built in lengths of 48, and the two are joined for a whole number of them.
     const a = Math.ceil(Math.max(from + 170, s - 20) / 48) * 48 + PAINT;
     const hardest = first ? 0 : Math.min(Math.max(hard - 0.65, 0) * 1.1 + late * 0.75, 1);
@@ -379,24 +429,26 @@ export class Road {
     // More, going by on their own road
     for (let at = b + 10; at < b + 150; at += v * (0.6 + random() * 0.5)) this.facing(at, random() < 0.5 ? 0 : 1, hard);
     // Cars going this way start well past what they'd have had to go round
-    s = this.pack(Math.max(b + 70, end.s + 185), 2, hard, [-1, 0, 1]);
+    s = this.pack(Math.max(b + 70, end.s + 185), 2, hard, [-1, 0, 1], false);
     return Math.max(s, b + SEEN - v * 1.5);
   }
 
   /** Rows of traffic with one lane through, which moves. Ends where the last row is. */
-  private pack(s: number, rows: number, hard: number, lanes: number[]) {
+  private pack(s: number, rows: number, hard: number, lanes: number[], falling = true) {
     const { random } = this;
     const v = baseSpeed(s);
     const late = lateness(s);
     const any = (of: number[]) => of[Math.floor(random() * of.length)]!;
-    let open = any(lanes);
+    const tight = squeeze(s), rocky = falling && lanes.length > 2 ? rockiness(s) : 0;
+    let open = any(lanes), room = 0;
     for (let i = 0; i < rows; i++) {
       const was = open;
       if (i) {
         const others = lanes.filter((l) => l !== was);
         // From the side, the middle is likelier: the far side is a long way.
         open = was && lanes.includes(0) && random() < 0.8 - 0.3 * hard - T.late.swing * late ? 0 : any(others);
-        s += v * (mix(T.pack.row, hard) - T.late.row * late + random() * 0.12 + (Math.abs(open - was) - 1) * (T.pack.across - T.late.across * late));
+        s += v * Math.max(tight * (mix(T.pack.row, hard) - T.late.row * late + random() * 0.12) + (Math.abs(open - was) - 1) * (T.pack.across - T.late.across * late), room);
+        room = 0;
       }
       // One is always where the last way through was.
       const shut = i ? was : any(lanes.filter((l) => l !== open));
@@ -407,8 +459,39 @@ export class Road {
       const truck = !change && random() < mix(T.pack.truck, hard) + T.late.truck * late;
       if (truck && i) s += v * 0.12;
       this.car(s, shut, { truck, from: change ? open : null });
-      if (lanes.length > 2 && random() < mix(T.pack.pair, hard) + T.late.pair * late) this.car(s + (random() - 0.5) * 3, other, { order: 1 });
+      if (lanes.length > 2 && random() < mix(T.pack.pair, hard) + T.late.pair * late) {
+        if (rocky && !truck && random() < mix(T.rocks.among, rocky)) {
+          this.rock(s, other);
+          room = T.rocks.room;
+        } else this.car(s + (random() - 0.5) * 3, other, { order: 1 });
+      }
       if (truck) s += v * 0.1;
+    }
+    return s;
+  }
+
+  /** A boulder that's in a lane when it's reached. */
+  private rock(s: number, lane: number) {
+    const { random } = this;
+    const straight = lane < 0 || random() < T.rocks.straight;
+    this.rocks.push({ s, x: lane * LANE, land: (straight ? lane : lane - 1) * LANE, size: mix(T.rocks.size, random()), beside: false });
+    return straight;
+  }
+
+  /** Boulders, one after another. The way past one that's crossing is behind it. Ends where the last is. */
+  private rockfall(s: number, rocky: number) {
+    const { random } = this;
+    const v = baseSpeed(s);
+    const count = 1 + Math.floor(rocky * 2.2 + random() * 0.8);
+    let open = Math.floor(random() * 3) - 1;
+    for (let i = 0; i < count; i++) {
+      if (i) s += v * squeeze(s) * (mix(T.rocks.apart, rocky) + random() * 0.2);
+      // Mostly where the last way past was
+      const lane = random() < 0.7 ? open : Math.floor(random() * 3) - 1;
+      const straight = this.rock(s, lane);
+      open = lane ? 0 : straight && random() < 0.5 ? 1 : -1;
+      this.way.push({ s, x: open * LANE });
+      if (random() < mix(T.rocks.car, rocky)) this.car(s, -lane - open);
     }
     return s;
   }
@@ -453,7 +536,8 @@ export class Road {
     const late = lateness(from);
     const back = -Math.sign(this.heading);
     const side = () => (random() < 0.5 ? -1 : 1);
-    const gap = () => v * (mix(T.gap, hard) - T.late.gap * late + random() * 0.4);
+    const rocky = rockiness(from);
+    const gap = () => v * squeeze(from) * (mix(T.gap, hard) - T.late.gap * late + random() * 0.4);
 
     let s = from + v * (n === 0 ? 3.2 : 1.6);
     if (n === 0) {
@@ -482,7 +566,8 @@ export class Road {
             this.block(s, 3, narrow);
           }
           s += v * 2; // to come down
-        } else if (random() < 0.22) this.block(s, random() < 0.3 + 0.5 * hard ? 2 : 1, narrow);
+        } else if (rocky && !narrow && random() < mix(T.rocks.chance, rocky)) s = this.rockfall(s, rocky);
+        else if (random() < 0.22) this.block(s, random() < 0.3 + 0.5 * hard ? 2 : 1, narrow);
         else s = this.pack(s, 3 + Math.floor(random() * 2 + hard * 2.5 + T.late.rows * late), hard, lanes);
       }
       if (narrow) this.narrows.push({ start: from + v * 0.3, end: s + 8, side: narrow });
@@ -863,6 +948,28 @@ export class Game {
       v.beside = true;
     }
     this.road.traffic = this.road.traffic.filter((v) => v.s > this.s - 30);
+
+    for (const r of this.road.rocks) {
+      const at = tumble(r, (r.s - this.s) / baseSpeed(r.s));
+      // Not there yet, or over it, or under it
+      if (!at || Math.abs(at.s - this.s) > r.size * 0.85 + CAR.length / 2 - 0.2 || this.y > at.y + r.size * 1.7 || at.y > this.y + 1.45) {
+        r.beside = false;
+        continue;
+      }
+      const wide = r.size * 0.85 + CAR.width / 2;
+      const room = Math.abs(at.x - this.x) - wide;
+      if (room < -0.7 && !r.beside) return this.crash('Hit rocks');
+      if (room < 0) {
+        // Clipped, and shoved off
+        const away = this.x < at.x ? -1 : 1;
+        this.x = clamp(at.x + away * (wide + 0.05), ...this.limits);
+        this.vx = away * 7;
+        this.aim = clamp(this.x + away * 0.7, ...this.limits);
+        if (!r.beside) this.events.push({ type: 'bump' });
+        this.slow = Math.max(this.slow, 0.5);
+      }
+      r.beside = true;
+    }
 
     for (const o of this.road.blocks) {
       const tree = o.kind === 'tree';
