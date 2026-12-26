@@ -1,5 +1,5 @@
 /** Makes src/assets/fonts/arcade.woff2, the racing game's numerals: `node digits.build.mjs`. Ten digits and a point,
- * drawn here on a 500 by 700 grid, corners cut and leaning forwards. */
+ * drawn here on a 500 by 700 grid, with the corners cut. */
 import { writeFile } from 'node:fs/promises';
 import { compress } from 'wawoff2';
 
@@ -24,9 +24,9 @@ const glyphs = {
 
 const u16 = (...n) => Buffer.from(n.flatMap((v) => [(v >> 8) & 255, v & 255]));
 const u32 = (...n) => Buffer.concat(n.map((v) => u16(Math.floor(v / 65536), v & 65535)));
-const lean = ([x, y]) => [Math.round(x + y * 0.17 - 10), y];
+const inset = ([x, y]) => [x + 45, y];
 const names = Object.keys(glyphs).sort(); // the point, then 0 to 9
-const shapes = [[], ...names.map((n) => glyphs[n].map((c) => c.map(lean)))];
+const shapes = [[], ...names.map((n) => glyphs[n].map((c) => c.map(inset)))];
 const wide = [600, ...names.map((n) => (n === '.' ? 250 : 590))];
 
 const box = (cs) => {

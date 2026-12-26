@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Road } from '../game';
+import { Journey } from '../journey';
 import type { Ask } from './builder';
 import { clamp, THIN } from './kit';
 import { unpack, type Piece } from './pack';
@@ -22,6 +23,7 @@ const ask = (a: Ask) => {
 /** The land in sight, as it comes from the other thread. */
 export class Land {
   readonly root = new THREE.Group();
+  readonly trip: Journey;
   private id = ++ids;
   private parts = new Map<string, Part>();
   private waiting: { key: string; piece: Piece }[] = [];
@@ -29,6 +31,8 @@ export class Land {
   private all = false;
 
   constructor(private road: Road, seed: number) {
+    this.trip = new Journey(road, seed);
+    this.trip.extend(0);
     lands.set(this.id, this);
     this.root.matrixAutoUpdate = false;
     ask({ id: this.id, seed, s: 0 });
@@ -59,6 +63,7 @@ export class Land {
 
   /** Puts in a little of what's come, or with `hurry` everything. Says whether all that's in sight is there. */
   update(s: number, hurry: boolean) {
+    this.trip.extend(s);
     if (s - this.asked > 5) {
       this.asked = s;
       ask({ id: this.id, s });

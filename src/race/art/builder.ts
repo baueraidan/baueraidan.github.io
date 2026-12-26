@@ -1,4 +1,5 @@
 import { Road, seeded } from '../game';
+import { Journey } from '../journey';
 import { pack } from './pack';
 import { nursery } from './plants';
 import { props } from './props';
@@ -9,20 +10,22 @@ export type Ask = { id: number; seed?: number; s?: number; stop?: true };
 
 // In the same order as the view makes them
 const [grow, stuff, things] = [nursery(), materials(), props()];
-const worlds = new Map<number, { road: Road; world: World; s: number; told: boolean }>();
+const worlds = new Map<number, { road: Road; trip: Journey; world: World; s: number; told: boolean }>();
 let busy = false;
 
 self.onmessage = ({ data }: MessageEvent<Ask>) => {
   if (data.stop) return void worlds.delete(data.id);
   if (data.seed !== undefined) {
     const road = new Road(seeded(data.seed));
-    worlds.set(data.id, { road, world: new World(road, grow, stuff, things), s: 0, told: false });
+    const trip = new Journey(road, data.seed);
+    worlds.set(data.id, { road, trip, world: new World(road, grow, stuff, things, trip), s: 0, told: false });
   }
   const w = worlds.get(data.id);
   if (!w || data.s === undefined) return;
   w.s = data.s;
   w.told = false;
   w.road.extend(w.s - 40, w.s + 1100);
+  w.trip.extend(w.s);
   const gone = w.world.plan(w.s);
   if (gone.length) self.postMessage({ id: data.id, gone });
   if (!busy) work();

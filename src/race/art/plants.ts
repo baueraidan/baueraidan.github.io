@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Region } from '../journey';
+import { air } from './air';
 import { Kit, MELT, paint, seeded, share, surface, wind } from './kit';
 
 /** Where the sun is: behind the left shoulder, high. */
@@ -14,12 +16,47 @@ export const PINES: readonly Tones[] = [['#1b4a34', '#34714a', '#76a455'], ['#21
 export const BUSHES: readonly Tones[] = [['#3a5a2f', '#68893a', '#a9ac4c'], ['#5a5a2a', '#96933a', '#cfb755']];
 export const LEAVES = ['#d8402f', '#e2602f', '#ec8a38', '#edb244', '#b8383f', '#a8532c'];
 
+/** What grows in each place, and what the ground is made of. `leaf` is the kind of leaf: maple, blossom or bamboo. */
+export type Flora = {
+  trees: readonly Tones[]; pines: readonly Tones[]; bushes: readonly Tones[]; leaves: readonly string[]; leaf: 0 | 1 | 2;
+  /** More pines the lower it is. */
+  pinewood: number;
+  grass: readonly [string, string]; litter: readonly [string, string]; littered: number; rock: readonly [string, string]; dirt: string;
+};
+const maple: Flora = {
+  trees: MAPLES, pines: PINES, bushes: [...BUSHES, ...MAPLES.slice(0, 4)], leaves: LEAVES, leaf: 0, pinewood: 0.62,
+  grass: ['#66863a', '#a3a045'], litter: ['#a8602f', '#c98a3a'], littered: 1, rock: ['#7d6d63', '#b8a48a'], dirt: '#a9814f',
+};
+export const FLORA: Record<Region, Flora> = {
+  maple, village: maple, clouds: maple,
+  bamboo: {
+    ...maple, leaf: 2, trees: [['#2c5a34', '#5f9a48', '#a9c866'], ['#2a5a3e', '#549455', '#9cc474'], ['#3a6432', '#76a648', '#c0d272'], ['#28543a', '#4e8c50', '#90bc6c'], ['#34602f', '#6a9f45', '#b4cc6a']],
+    pines: [['#1f5038', '#3f8052', '#7fb060'], ['#245540', '#48885a', '#8cba68']], bushes: [['#2f5a34', '#5c8f45', '#a4c468'], ['#3b6438', '#77a550', '#bccf74']],
+    leaves: ['#a9bf58', '#c8cc68', '#7fa648', '#dcd27c'], grass: ['#4c7f3c', '#87a848'], litter: ['#8a8a48', '#b9ac5c'], littered: 0.6, dirt: '#a39a62',
+  },
+  snow: {
+    ...maple, pinewood: 0.3, trees: [['#3c5668', '#7d96a4', '#eef6fc'], ['#345160', '#6f8c98', '#eaf3fa'], ['#4a5c70', '#8c9fb0', '#f4f9fd'], ['#8d2a2e', '#c8453a', '#fbe4e0'], ['#3c5668', '#7d96a4', '#eef6fc']],
+    pines: [['#1c4240', '#3a6a62', '#dcebf0'], ['#1f4648', '#40706c', '#e2eff4']], bushes: [['#4a6a78', '#93aab8', '#f2f8fc'], ['#566f70', '#9db0b4', '#f4f9fc']],
+    leaves: ['#ffffff', '#f4faff', '#e6f1fb'], littered: 0.15, rock: ['#6b7484', '#9aa6b6'], dirt: '#ffffff',
+  },
+  cherry: {
+    ...maple, leaf: 1, pinewood: 0.7, trees: [['#b8557c', '#f29abb', '#ffd9e6'], ['#c4688c', '#f7b0ca', '#ffe6ee'], ['#a84a74', '#ea88ae', '#ffc8dc'], ['#c27a94', '#f9c3d4', '#fff1f4'], ['#b8557c', '#f4a4c0', '#ffdfe9']],
+    pines: [['#1f5a44', '#3f8a5c', '#8cc070'], ['#1f5a44', '#3f8a5c', '#8cc070']], bushes: [['#4a7a3c', '#7fae4c', '#c4d670'], ['#a84a74', '#ea88ae', '#ffc8dc']],
+    leaves: ['#ffc8da', '#ffdbe6', '#f7a8c4', '#fff0f4'], grass: ['#5c9a40', '#a0c24e'], litter: ['#f0a8c0', '#ffd0de'], littered: 0.75, dirt: '#e8a4bc',
+  },
+  bigsur: {
+    ...maple, pinewood: 0.5, trees: [['#24483a', '#487450', '#a0a860'], ['#2a4c38', '#527a4c', '#b0ac64'], ['#24483a', '#446e4e', '#98a45e'], ['#30503a', '#5c8050', '#b8b068'], ['#24483a', '#487450', '#a0a860']],
+    pines: [['#1c4238', '#386650', '#8c9c5c'], ['#1c4238', '#386650', '#8c9c5c']], bushes: [['#6a7a40', '#a8a858', '#e4d084'], ['#9a5a3a', '#e0903c', '#ffc45c']],
+    leaves: ['#e8d49a', '#d8b878', '#f0dcb0'], grass: ['#a89a4c', '#dcc070'], litter: ['#c09a50', '#e4c47c'], littered: 0.4, rock: ['#7c6a64', '#c4a68c'], dirt: '#a39a62',
+  },
+};
+
 /** The round masses of leaves that make up a maple, about a unit-sized tree 7 m tall. */
 const MASSES = [[0, 5.6, 0, 2.5], [1.9, 4.6, 0.6, 1.9], [-1.9, 4.7, -0.5, 2], [0.3, 4.5, 1.9, 1.8], [-0.4, 4.4, -1.9, 1.9], [0.9, 6.9, -0.4, 1.6], [-1.1, 6.5, 0.7, 1.5]] as const;
 
 type Card = { p: THREE.Vector3; n: THREE.Vector3; size: number; shade: number; spin: number };
 
-function maple(random: () => number, count: number, size: number): Card[] {
+function crown(random: () => number, count: number, size: number): Card[] {
   return MASSES.flatMap(([x, y, z, r]) => Array.from({ length: Math.round(count * r * 0.5) }, () => {
     const n = new THREE.Vector3(random() * 2 - 1, random() * 2 - 0.75, random() * 2 - 1).normalize();
     // Thinning out past the edge, so the crown has no outline
@@ -39,6 +76,33 @@ const bush = (random: () => number, count: number, size: number): Card[] => Arra
   const n = new THREE.Vector3(random() * 2 - 1, random() * 1.6 - 0.6, random() * 2 - 1).normalize();
   return { p: new THREE.Vector3(n.x * 1.2, n.y * 0.75, n.z * 1.2).multiplyScalar(0.7 + random() * 0.45), n, size: size * (0.7 + random() * 0.5), shade: 0.68 + n.y * 0.3, spin: random() * 7 };
 });
+
+/** A clump of canes: bare below, feathery and bowing over above. */
+const CANES = Array.from({ length: 6 }, (_, i) => {
+  const [a, r] = [i * 2.4, 0.3 + (i % 3) * 0.55];
+  return { x: Math.cos(a) * r, z: Math.sin(a) * r, high: 9.5 + (((i * 37) % 10) * 0.42), bow: 0.5 + ((i * 53) % 10) * 0.16, a: a + 0.6 };
+});
+const cane = (c: (typeof CANES)[number], v: number) => {
+  const o = c.bow * v ** 2.6 * 1.5;
+  return new THREE.Vector3(c.x + Math.cos(c.a) * o, v * c.high - 0.4 - v ** 5 * c.bow * 0.7, c.z + Math.sin(c.a) * o);
+};
+const bamboo = (random: () => number, each: number, size: number): Card[] => CANES.flatMap((c) => Array.from({ length: each }, () => {
+  const v = 0.42 + 0.6 * random() ** 0.8;
+  const [a, out] = [random() * 7, 0.25 + random() * 0.75 * (1.25 - v * 0.6)];
+  const p = cane(c, v).add(new THREE.Vector3(Math.cos(a) * out, random() * 0.3, Math.sin(a) * out));
+  return { p, n: new THREE.Vector3(p.x, (p.y - 7) * 0.5 + 0.9, p.z).normalize(), size: size * (0.7 + random() * 0.5), shade: 0.55 + v * 0.45, spin: random() * 1.2 - 0.6 };
+}));
+function canes() {
+  const kit = new Kit(), up = new THREE.Vector3(0, 1, 0), joints = [0, 0.2, 0.4, 0.66, 1];
+  CANES.forEach((c, i) => {
+    const color = ['#7fae4e', '#9cbc58', '#6a9c4a'][i % 3]!;
+    for (let j = 0; j < 4; j++) {
+      const [p, q] = [cane(c, joints[j]!), cane(c, joints[j + 1]!)];
+      kit.add(new THREE.CylinderGeometry(0.075 - j * 0.008, 0.085 - j * 0.008, p.distanceTo(q), 3, 1, true), (_x, y) => new THREE.Color(color).multiplyScalar(y > 0 ? 1.1 : 0.78), new THREE.Matrix4().compose(p.clone().lerp(q, 0.5), new THREE.Quaternion().setFromUnitVectors(up, q.clone().sub(p).normalize()), new THREE.Vector3(1, 1, 1)));
+    }
+  });
+  return kit.merge();
+}
 
 /** Many cards as one shape, each still turning to face the camera. */
 function template(cards: Card[]) {
@@ -76,10 +140,35 @@ function leaf(g: { moveTo: (x: number, y: number) => void; lineTo: (x: number, y
   }
 }
 
-/** A clump of leaves: how light each is in red, which way it's folded in green. Thinner towards the edge. */
+/** A clump of each kind of leaf, side by side: how light each is in red, which way it's folded in green. Thinner towards the edge. */
 function clump() {
   const random = seeded(21);
-  const texture = paint(256, (g, w) => {
+  const texture = paint([768, 256], (g, _w, w) => {
+    for (let i = 0; i < 230; i++) {
+      const [a, r] = [random() * 7, (0.1 + 0.9 * Math.sqrt(random())) * w * 0.41];
+      const v = Math.round(100 + (i / 230) * 80 + random() * 60);
+      const [x, y, s] = [w * 1.5 + Math.cos(a) * r, w / 2 + Math.sin(a) * r, 5 + random() * 3];
+      for (let k = 0; k < 5; k++) {
+        g.fillStyle = `rgb(${v},${110 + k * 14},0)`;
+        g.beginPath();
+        g.arc(x + Math.cos(k * 1.257 + a) * s * 0.75, y + Math.sin(k * 1.257 + a) * s * 0.75, s * 0.62, 0, 7);
+        g.fill();
+      }
+    }
+    for (let i = 0; i < 120; i++) {
+      const [a, r] = [random() * 7, 0.95 * Math.sqrt(random()) * w * 0.36];
+      const v = Math.round(90 + (i / 120) * 80 + random() * 60);
+      g.save();
+      g.translate(w * 2.5 + Math.cos(a) * r, w / 2 + Math.sin(a) * r);
+      g.rotate((random() - 0.5) * 2.2);
+      for (const half of [0, 1]) {
+        g.fillStyle = `rgb(${v},${half ? 170 : 90},0)`;
+        g.beginPath();
+        g.ellipse(half * 1.2, 0, 4.2 - half * 2, 21, 0, 0, 7);
+        g.fill();
+      }
+      g.restore();
+    }
     for (let i = 0; i < 190; i++) {
       const [a, r] = [random() * 7, (0.1 + 0.9 * Math.sqrt(random())) * w * 0.41];
       const v = Math.round(90 + (i / 190) * 80 + random() * 60);
@@ -164,7 +253,7 @@ function trunk(sides: number, limbs: boolean) {
   return kit.merge();
 }
 
-export type Plant = { x: number; y: number; z: number; size: number; turn: number; tones: Tones };
+export type Plant = { x: number; y: number; z: number; size: number; turn: number; tones: Tones; /** which kind, if not a maple */ leaf?: number; /** how snowed on, 0 to 1 */ snow?: number; cane?: boolean; /** behind others, so only its top shows */ behind?: boolean };
 
 /** How many tufts, and leaves on the ground, there are of each kind to a stretch. */
 export const TUFTS = 380;
@@ -174,20 +263,21 @@ export const LITTER = 160;
 export function nursery() {
   const random = seeded(5);
   const crowns = {
-    near: template(maple(random, 30, 1.05)), mid: template(maple(random, 10, 1.6)), far: template(maple(random, 3.4, 2.5)),
-    pine: template(pine(random, 22, 1.5)), bush: template(bush(random, 15, 0.62)),
+    near: template(crown(random, 30, 1.05)), mid: template(crown(random, 10, 1.6)), far: template(crown(random, 3.4, 2.5)),
+    pine: template(pine(random, 22, 1.5)), bush: template(bush(random, 15, 0.62)), cane: template(bamboo(random, 9, 1.12)),
   };
   const foliage = share(new THREE.ShaderMaterial({
-    uniforms: { map: { value: clump() }, sun: { value: SUN }, wind, fewer },
+    uniforms: { map: { value: clump() }, sun: air.sun, tint: air.leaf, wind, fewer },
     // Leaves are cut out by coverage, so their edges are soft
     alphaToCoverage: true,
     vertexShader: `
-      attribute vec3 middle, facing, info; attribute vec4 plant; attribute float turn; attribute vec3 dark, body, lit;
+      attribute vec3 middle, facing, info; attribute vec4 plant; attribute vec3 turn; attribute vec3 dark, body, lit;
       uniform float wind, fewer;
-      varying vec2 vUv; varying vec3 vDark, vBody, vLit, vFacing; varying float vShade, vPlain, far;
+      varying vec2 vUv; varying vec3 vDark, vBody, vLit, vFacing; varying float vShade, vPlain, vSnow, vKind, far;
       void main() {
         vUv = position.xy * .5 + .5;
-        float st = sin(turn), ct = cos(turn);
+        vKind = turn.y; vSnow = turn.z;
+        float st = sin(turn.x), ct = cos(turn.x);
         mat3 spin = mat3(ct, 0., -st, 0., 1., 0., st, 0., ct);
         vec3 at = spin * middle * plant.w + plant.xyz;
         at.xz += sin(wind * 1.4 + at.x * .3 + at.z * .2 + middle.y) * .05 * middle.y * .3;
@@ -204,11 +294,11 @@ export function nursery() {
         gl_Position = projectionMatrix * p;
       }`,
     fragmentShader: `
-      uniform sampler2D map; uniform vec3 sun;
-      varying vec2 vUv; varying vec3 vDark, vBody, vLit, vFacing; varying float vShade, vPlain, far;
+      uniform sampler2D map; uniform vec3 sun, tint;
+      varying vec2 vUv; varying vec3 vDark, vBody, vLit, vFacing; varying float vShade, vPlain, vSnow, vKind, far;
       void main() {
         ${MELT}
-        vec4 t = texture2D(map, vUv);
+        vec4 t = texture2D(map, vec2((vUv.x + floor(vKind + .5)) / 3., vUv.y));
         float cover = clamp((t.a - .5) / max(fwidth(t.a), .001) * .7 + .5, 0., 1.);
         if (cover < .05) discard;
         vec2 q = vUv * 2. - 1.;
@@ -218,7 +308,11 @@ export function nursery() {
         vec3 color = mix(vDark, vBody, smoothstep(-.8, .12, l));
         color = mix(color, vLit, smoothstep(.12, 1.05, l) * .9);
         color += vBody * vLit * .3 * smoothstep(.1, -.7, light);
-        gl_FragColor = vec4(color, cover);
+        if (vSnow > 0.) {
+          float up = (vec4(normalize(vFacing), 0.) * viewMatrix).y + (t.r - .5) * .7 + q.y * .25;
+          color = mix(color, vec3(.83, .9, 1.) * (.86 + .2 * smoothstep(-.4, .8, light)), smoothstep(-.05, .5, up) * .95 * vSnow);
+        }
+        gl_FragColor = vec4(color * tint, cover);
         #include <colorspace_fragment>
       }`,
   }));
@@ -230,7 +324,7 @@ export function nursery() {
     list.forEach((t, i) => mesh.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.turn), new THREE.Vector3(t.size, t.size, t.size))));
     return mesh;
   };
-  const trunks = { near: share(trunk(6, true)), far: share(trunk(3, false)) };
+  const trunks = { near: share(trunk(6, true)), far: share(trunk(3, false)), cane: share(canes()) };
 
   return {
     crown(kind: keyof typeof crowns, list: Plant[]) {
@@ -241,7 +335,7 @@ export function nursery() {
       g.instanceCount = list.length;
       const fill = (name: string, size: number, get: (p: Plant) => number[]) => g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(get)), size));
       fill('plant', 4, (p) => [p.x, p.y, p.z, p.size]);
-      fill('turn', 1, (p) => [-p.turn]);
+      fill('turn', 3, (p) => [-p.turn, p.leaf ?? 0, p.snow ?? 0]);
       ['dark', 'body', 'lit'].forEach((name, k) => fill(name, 3, (p) => c.set(p.tones[k]!).toArray()));
       const box = new THREE.Box3();
       for (const p of list) box.expandByPoint(new THREE.Vector3(p.x, p.y, p.z));

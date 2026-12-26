@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air } from './air';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const VERTEX = 'varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }';
@@ -13,14 +14,14 @@ export function lens(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
   const soft = new THREE.WebGLRenderTarget(4, 4, { ...eight, depthBuffer: false });
 
   const back = { value: new THREE.Matrix4() };
-  const depths = { depth: { value: raw.depthTexture }, near: { value: camera.near }, far: { value: camera.far }, slope: { value: new THREE.Vector2() }, back };
+  const depths = { depth: { value: raw.depthTexture }, near: { value: camera.near }, far: { value: camera.far }, slope: { value: new THREE.Vector2() }, back, haze: air.haze, hazing: air.hazing };
   const READ = `
-    uniform sampler2D depth; uniform float near, far; uniform vec2 slope; uniform mat4 back; varying vec2 v;
+    uniform sampler2D depth; uniform float near, far; uniform vec2 slope; uniform mat4 back; uniform vec3 haze, hazing; varying vec2 v;
     float away(vec2 p){ float z = texture2D(depth, p).r * 2. - 1.; return 2. * near * far / (far + near - z * (far - near)); }
     vec3 place(float d){ return (back * vec4((v * 2. - 1.) * slope * d, -d, 1.)).xyz; }
     vec3 hazed(vec3 c, float d, float y){
-      float haze = d > 1500. ? 0. : (1. - exp(-max(d - 110., 0.) / 520.)) * mix(1., .72, smoothstep(-10., 90., y));
-      return mix(c, vec3(.42, .63, .82), haze * .75);
+      float much = d > 1500. ? 0. : (1. - exp(-max(d - hazing.x, 0.) / hazing.y)) * mix(1., .72, smoothstep(-10., 90., y));
+      return mix(c, haze, much * hazing.z);
     }`;
   const px = { value: new THREE.Vector2() };
   const car = { value: new THREE.Matrix4() };

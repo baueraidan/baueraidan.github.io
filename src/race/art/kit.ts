@@ -49,6 +49,10 @@ export class Kit {
     return this.add(new THREE.BoxGeometry(w, h, d), color, at(x, y, z, turn));
   }
 
+  get any() {
+    return this.parts.length > 0;
+  }
+
   merge() {
     return mergeGeometries(this.parts)!;
   }
@@ -183,6 +187,18 @@ function make(options: { map?: THREE.Texture; brush?: number; double?: boolean; 
   };
   material.customProgramCacheKey = () => `${brush}${soft}${melts}${thin}`;
   return material;
+}
+
+/** Flat colour that's lit by nothing, and melts away with the land. */
+export function flat(options: { map?: THREE.Texture; clear?: boolean; bright?: number } = {}) {
+  const { map = null, clear = false, bright = 1 } = options;
+  const material = new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide, transparent: clear, depthWrite: !clear });
+  material.color.setScalar(bright);
+  material.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float far;').replace('#include <project_vertex>', '#include <project_vertex>\nfar = length(mvPosition.xyz);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float far;').replace('#include <clipping_planes_fragment>', MELT);
+  };
+  return share(material);
 }
 
 /** Seconds, for whatever sways. */

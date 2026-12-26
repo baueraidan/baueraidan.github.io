@@ -2,6 +2,9 @@
  * reads no input or clock, so it can be played by a bot. Distances in metres, times in
  * seconds, `s` is distance along the middle of the road and `x` is across it, right positive. */
 
+/** Add one whenever it gets harder or easier: best times are kept for each, so everyone starts afresh. */
+export const DIFFICULTY = 2;
+
 /** Everything worth adjusting by feel. */
 export const TUNING = {
   speed: { start: 52.5, top: 92.5, /** metres to cover most of the difference */ ramp: 4000 },
@@ -35,7 +38,7 @@ export const TUNING = {
   },
   /** One for each tier, then a ramp's, then a ramp's when already boosting. Faster is worth double, and the last of them triple, but nothing gets out of the way. */
   boost: [{ time: 1, speed: 0.22 }, { time: 1.8, speed: 0.3 }, { time: 3, speed: 0.38 }, { time: 1.4, speed: 0.25 }, { time: 3.2, speed: 0.48 }],
-  ramp: { length: 9, height: 1.7, width: 3.2, /** in the air */ time: 1.15, /** and with a flip */ flip: 1.5, gravity: 14 },
+  ramp: { length: 9, height: 1.7, width: 3.2, /** in the air */ time: 1.15, /** and with a flip */ flip: 1.5, gravity: 14, /** aside, off the side of one */ shove: 6 },
   /** Its speed as a share of the car's. */
   traffic: 0.35,
   /** Seconds from one pack, or block, to the next, at first and at the hardest. */
@@ -54,6 +57,17 @@ export const TUNING = {
   taper: 50,
   /** How far in the road is half as hard as it gets, more or less. */
   harder: 2200,
+  /** Past here, about two minutes in, it goes on getting harder, most of the way over the next `over` metres:
+   * faster, tighter, and with more jumps one straight after another. */
+  late: {
+    from: 9000, over: 18000, speed: 24, gap: 0.55, row: 0.15, across: 0.05, pair: 0.15, change: 0.35, truck: 0.15, rows: 3,
+    /** How far the way through swings: less chance of stopping in the middle. */
+    swing: 0.35,
+    /** Chance that a jump leads to another, and seconds from one to the next, at first and at the hardest. */
+    again: [0.2, 0.75], hop: [3.2, 2.65],
+    /** Chance of a car in a corner, on top of the usual. */
+    corner: 0.4,
+  },
   /** Seconds the outer barrier holds. */
   barrier: 0.8,
 } as const;
@@ -93,7 +107,9 @@ export type Event =
   | { type: 'boost'; tier: number }
   | { type: 'crash'; why: string };
 
-export const baseSpeed = (s: number) => T.speed.top - (T.speed.top - T.speed.start) * Math.exp(-Math.max(s, 0) / T.speed.ramp);
+/** 0 for the first two minutes or so, then towards 1. */
+export const lateness = (s: number) => 1 - Math.exp(-Math.max(s - T.late.from, 0) / T.late.over);
+export const baseSpeed = (s: number) => T.speed.top - (T.speed.top - T.speed.start) * Math.exp(-Math.max(s, 0) / T.speed.ramp) + T.late.speed * lateness(s);
 /** 0 to 1. */
 export const hardness = (s: number) => 1 - Math.exp(-Math.max(s, 0) / T.harder);
 const mix = ([a, b]: readonly [number, number], t: number) => a + (b - a) * t;
@@ -192,8 +208,8 @@ export class Road {
 
   /** Makes sure there's road from `from` to `to`, and forgets what's behind. */
   extend(from: number, to: number) {
-    // Traffic is seen well before the place it's met.
-    while (this.built < to + 260) this.section();
+    // Traffic is seen well before the place it's met, and what's built beside the road needs to know what's coming.
+    while (this.built < to + 1300) this.section();
     while (this.first + (this.points.length - 1) * STEP < to) {
       const s = this.first + (this.points.length - 0.5) * STEP;
       const { x, z, h } = this.points.at(-1)!;
@@ -241,6 +257,7 @@ export class Road {
   private pack(s: number, rows: number, hard: number, lanes: number[]) {
     const { random } = this;
     const v = baseSpeed(s);
+    const late = lateness(s);
     const any = (of: number[]) => of[Math.floor(random() * of.length)]!;
     let open = any(lanes);
     for (let i = 0; i < rows; i++) {
@@ -248,18 +265,18 @@ export class Road {
       if (i) {
         const others = lanes.filter((l) => l !== was);
         // From the side, the middle is likelier: the far side is a long way.
-        open = was && lanes.includes(0) && random() < 0.8 - 0.3 * hard ? 0 : any(others);
-        s += v * (mix(T.pack.row, hard) + random() * 0.12 + (Math.abs(open - was) - 1) * T.pack.across);
+        open = was && lanes.includes(0) && random() < 0.8 - 0.3 * hard - T.late.swing * late ? 0 : any(others);
+        s += v * (mix(T.pack.row, hard) - T.late.row * late + random() * 0.12 + (Math.abs(open - was) - 1) * (T.pack.across - T.late.across * late));
       }
       // One is always where the last way through was.
       const shut = i ? was : any(lanes.filter((l) => l !== open));
       const other = -shut - open;
       // It starts in what will be the way through, and leaves it.
-      const change = Math.abs(shut - open) === 1 && random() < mix(T.pack.change, hard);
-      const truck = !change && random() < mix(T.pack.truck, hard);
+      const change = Math.abs(shut - open) === 1 && random() < mix(T.pack.change, hard) + T.late.change * late;
+      const truck = !change && random() < mix(T.pack.truck, hard) + T.late.truck * late;
       if (truck && i) s += v * 0.12;
       this.car(s, shut, { truck, from: change ? open : null });
-      if (lanes.length > 2 && random() < mix(T.pack.pair, hard)) this.car(s + (random() - 0.5) * 3, other, { order: 1 });
+      if (lanes.length > 2 && random() < mix(T.pack.pair, hard) + T.late.pair * late) this.car(s + (random() - 0.5) * 3, other, { order: 1 });
       if (truck) s += v * 0.1;
     }
     return s;
@@ -284,7 +301,9 @@ export class Road {
   }
 
   private leap(s: number, narrow: Narrow['side'] | 0) {
-    const lanes = [-1, 0, 1].filter((l) => !narrow || l !== narrow);
+    // Never the same lane as one it's just come off
+    const last = this.ramps.at(-1);
+    const lanes = [-1, 0, 1].filter((l) => (!narrow || l !== narrow) && !(last && s - last.s < 4 * baseSpeed(s) && last.x === l * LANE));
     const ramp = { s, x: lanes[Math.floor(this.random() * lanes.length)]! * LANE };
     this.ramps.push(ramp);
     return ramp;
@@ -297,9 +316,10 @@ export class Road {
     const from = this.built;
     const v = baseSpeed(from);
     const hard = hardness(from);
+    const late = lateness(from);
     const back = -Math.sign(this.heading);
     const side = () => (random() < 0.5 ? -1 : 1);
-    const gap = () => v * (mix(T.gap, hard) + random() * 0.4);
+    const gap = () => v * (mix(T.gap, hard) - T.late.gap * late + random() * 0.4);
 
     let s = from + v * (n === 0 ? 3.2 : 1.6);
     if (n === 0) {
@@ -317,9 +337,14 @@ export class Road {
           // The first is there to try, with nothing to jump yet.
           if (n > 1 && random() < 0.85) this.block(s, 3, narrow);
           else this.leap(s, narrow);
+          // Then straight off that into the next, in another lane
+          if (late > 0) for (let hops = 0; hops < 3 && random() < mix(T.late.again, late) - hops * 0.2; hops++) {
+            s += v * mix(T.late.hop, late);
+            this.block(s, 3, narrow);
+          }
           s += v * 2; // to come down
         } else if (random() < 0.22) this.block(s, random() < 0.3 + 0.5 * hard ? 2 : 1, narrow);
-        else s = this.pack(s, 3 + Math.floor(random() * 2 + hard * 2.5), hard, lanes);
+        else s = this.pack(s, 3 + Math.floor(random() * 2 + hard * 2.5 + T.late.rows * late), hard, lanes);
       }
       if (narrow) this.narrows.push({ start: from + v * 0.3, end: s + 8, side: narrow });
     }
@@ -338,7 +363,7 @@ export class Road {
     this.bend(start, end, dir * angle);
     this.corners.push({ start, end, dir, blind });
     // Corners are for drifting. Later on a few have one car in them, in plain sight, and it keeps to the outside.
-    if (n > 5 && time > 3.5 && !blind && random() < 0.25) this.car(start + (end - start) * 0.6, -dir);
+    if (n > 5 && time > 3.5 && !blind && random() < 0.25 + T.late.corner * late) this.car(start + (end - start) * 0.6, -dir);
     this.built = end;
   }
 }
@@ -363,6 +388,8 @@ export class Game {
   /** Turning over in the air, and how far through the jump it is, 0 to 1. */
   flip = false;
   flight = 0;
+  /** Which way it's turning over, if something decided that: 1 right, -1 left. */
+  roll: -1 | 0 | 1 = 0;
   /** On the way up a ramp. */
   ramp: Ramp | null = null;
   /** Seconds of it left, how long it was, and how strongly it's felt. */
@@ -482,8 +509,21 @@ export class Game {
   private air(dt: number) {
     const { length, height, width, time, gravity } = T.ramp;
     if (!this.airborne && !this.ramp) {
-      this.ramp = this.road.ramps.find((o) => this.s > o.s && this.s < o.s + length * 0.5 && Math.abs(this.x - o.x) < width / 2 + 0.4) ?? null;
-      if (this.ramp) this.flip = this.boost > 0;
+      const near = this.road.ramps.find((o) => this.s > o.s && this.s < o.s + length && Math.abs(this.x - o.x) < (width + CAR.width) / 2);
+      // Up it with the car's middle on it. Its side throws the near wheels up, and the car over, away from it.
+      if (near && this.s < near.s + length * 0.5 && Math.abs(this.x - near.x) < width / 2) {
+        this.ramp = near;
+        this.flip = this.boost > 0;
+        this.roll = 0;
+      } else if (near) {
+        this.roll = this.x > near.x ? 1 : -1;
+        this.flip = this.airborne = true;
+        this.vy = (gravity * T.ramp.flip) / 2;
+        this.flight = 0;
+        this.vx = this.roll * T.ramp.shove;
+        this.aim = clamp(this.x + this.roll * 1.2, ...this.limits);
+        this.events.push({ type: 'flip' });
+      }
     }
     if (this.ramp) {
       this.y = Math.min((this.s - this.ramp.s) / length, 1) * height;

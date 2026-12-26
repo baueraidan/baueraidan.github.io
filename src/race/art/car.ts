@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air } from './air';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { fuse } from './kit';
 
@@ -46,12 +47,15 @@ export function car() {
   // Catalina Cove goes from deep Pacific blue, face on, to a translucent green at a glance.
   const cove = new THREE.MeshPhysicalMaterial({ roughness: 0.5, clearcoat: 0.22, clearcoatRoughness: 0.2, specularIntensity: 0.35, envMapIntensity: 0.14 });
   cove.onBeforeCompile = (s) => {
+    s.uniforms.inside = air.inside;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float inside;');
     s.fragmentShader = s.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       float glance = pow(1. - abs(dot(normalize(vNormal), normalize(vViewPosition))), 1.35);
       float up = normalize(vNormal).y * .5 + .5;
-      diffuseColor.rgb = mix(vec3(.0, .06, .165), vec3(.0, .2, .165), clamp(glance * 1.1 + up * .35, 0., 1.));`,
+      diffuseColor.rgb = mix(vec3(.0, .06, .165), vec3(.0, .2, .165), clamp(glance * 1.1 + up * .35, 0., 1.));
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.78, .6, .58), inside);`,
     );
   };
   const plain = (color: string, rough = 0.7) => new THREE.MeshStandardMaterial({ color, roughness: rough, envMapIntensity: 0.4 });

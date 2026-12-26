@@ -1,18 +1,27 @@
 import * as THREE from 'three';
+import { air, now } from './air';
 import { fbm, paint, seeded } from './kit';
 
-export function sky(sun: THREE.Vector3) {
+/** The heavens go along with the camera. `sea` is how much of the view ahead is open water, where the mountains stand back. */
+export function sky() {
   const group = new THREE.Group();
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(1900, 32, 24),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: { high: { value: new THREE.Color('#1766d1') }, mid: { value: new THREE.Color('#4fa3ee') }, low: { value: new THREE.Color('#d3ecfa') }, sun: { value: sun } },
+      uniforms: { high: air.high, mid: air.mid, low: air.low, stars: air.stars, at0: air.suns[0]!.at, at1: air.suns[1]!.at, color0: air.suns[0]!.color, color1: air.suns[1]!.color, look0: air.suns[0]!.look, look1: air.suns[1]!.look },
       vertexShader: 'varying vec3 v; void main(){ v=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `uniform vec3 high,mid,low,sun; varying vec3 v;
+      fragmentShader: `uniform vec3 high,mid,low,at0,at1,color0,color1,look0,look1; uniform float stars; varying vec3 v;
+        // A glow, and in it the disc of a low sun, or a bigger, paler moon
+        vec3 shine(vec3 c, vec3 d, vec3 at, vec3 tint, vec3 look){
+          float g = max(dot(d, at), 0.);
+          c = mix(c, tint, pow(g, look.x) * look.y);
+          c = mix(c, vec3(1., .95, .8), smoothstep(.9975, .9985, g) * clamp(look.z, 0., 1.) * .9 * step(look.x, 40.));
+          return mix(c, vec3(1., .98, .9), smoothstep(.9988, .9991, g) * clamp(look.z, 0., 1.) * step(40., look.x));
+        }
         void main(){ float y=normalize(v).y; vec3 c=mix(low,mid,smoothstep(-.02,.2,y)); c=mix(c,high,smoothstep(.12,.62,y));
-        c+=vec3(1.,.93,.75)*pow(max(dot(normalize(v),sun),0.),40.)*.25; gl_FragColor=vec4(c,1.);
+        vec3 d=normalize(v); c=shine(shine(c,d,at0,color0,look0),d,at1,color1,look1); gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
         }`,
     }),
@@ -23,10 +32,16 @@ export function sky(sun: THREE.Vector3) {
 
   // Mountains, each range paler than the one in front
   const ranges = [{ z: -420, h: 120, c: '#6f8f78', w: 0.0075 }, { z: -560, h: 185, c: '#6f9db4', w: 0.0058 }, { z: -780, h: 270, c: '#86b6dc', w: 0.0044 }, { z: -1100, h: 370, c: '#a9d0ee', w: 0.0034 }];
+  const sea = { value: 0 };
+  const mountains = new THREE.ShaderMaterial({
+    uniforms: { sea, tint: air.range, much: air.rangeMix },
+    vertexShader: 'attribute vec4 color; attribute float low; uniform float sea; varying vec4 c; void main(){ c=color; gl_Position=projectionMatrix*modelViewMatrix*vec4(position.x,mix(position.y,low,sea),position.z,1.); }',
+    fragmentShader: 'uniform vec3 tint; uniform float much; varying vec4 c; void main(){ gl_FragColor=vec4(mix(c.rgb,tint*c.a,much),1.);\n#include <colorspace_fragment>\n}',
+  });
   ranges.forEach(({ z, h, c, w }, k) => {
     const g = new THREE.PlaneGeometry(-z * 5.2, h + 160, 260, 14);
     const p = g.attributes.position!;
-    const colors = new Float32Array(p.count * 3);
+    const colors = new Float32Array(p.count * 4), low = new Float32Array(p.count);
     const base = new THREE.Color(c);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i);
@@ -34,6 +49,8 @@ export function sky(sun: THREE.Vector3) {
       const peak = fbm(x * w + k * 31.7 + 4, k * 7.3, 6);
       const top = (0.28 + peak * 0.95) * h;
       const y = -90 + v * (top + 90);
+      // By the sea they sink away to the right
+      low[i] = -90 + v * (top * (1 - 0.97 * THREE.MathUtils.smoothstep(-x / z, 0.02, 0.2) * (k < 3 ? 1 : 0.86)) + 76);
       const fold = fbm(x * w * 5 + v * 2, v * 4 + k * 9, 4);
       // All the way round, near enough
       const out = -z - (1 - v) * 130 - (fold - 0.5) * 70;
@@ -43,11 +60,12 @@ export function sky(sun: THREE.Vector3) {
       if (k === 0) tint.lerp(new THREE.Color(fold > 0.55 ? '#d8743a' : '#b9a548'), 0.55 * THREE.MathUtils.smoothstep(fold, 0.35, 0.65));
       tint.lerp(new THREE.Color('#d9eefb'), (1 - v) * (0.3 + k * 0.06));
       tint.multiplyScalar(0.62 + fold * 0.76);
-      tint.toArray(colors, i * 3);
+      tint.toArray(colors, i * 4);
+      colors[i * 4 + 3] = 0.82 + fold * 0.3 + k * 0.08;
     }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 4)).setAttribute('low', new THREE.BufferAttribute(low, 1));
+    const m = new THREE.Mesh(g, mountains);
+    m.frustumCulled = false;
     group.add(m);
   });
 
@@ -94,13 +112,43 @@ export function sky(sun: THREE.Vector3) {
     g.globalAlpha = 0.6;
     g.drawImage(g.canvas, 0, 0);
   });
-  const kinds = [3, 14, 27].map(cloud);
+  const kinds = [3, 14, 27].map((seed) => new THREE.MeshBasicMaterial({ map: cloud(seed), transparent: true, depthWrite: false, fog: false }));
+  const low: { m: THREE.Mesh; y: number }[] = [];
   for (const [a, y, s] of [[0.2, 330, 900], [-0.28, 420, 980], [0.62, 380, 1000], [0.42, 700, 620], [0.03, 760, 560], [-0.5, 800, 620], [0.85, 760, 620], [-0.9, 360, 1000], [1.25, 400, 1000], [-1.3, 640, 760], [1.7, 600, 800], [-1.8, 420, 1000]] as const) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s * 0.62), new THREE.MeshBasicMaterial({ map: kinds[Math.floor(random() * 3)]!, transparent: true, depthWrite: false, fog: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s * 0.62), kinds[Math.floor(random() * 3)]!);
+    if (y < 500) low.push({ m, y });
     m.position.set(Math.sin(a) * 1300, y, -Math.cos(a) * 1300);
     m.rotation.y = -a;
     m.renderOrder = -5;
     group.add(m);
   }
-  return group;
+
+  const points: number[] = [];
+  for (let i = 0; i < 900; i++) {
+    const [a, y] = [random() * 7, 0.08 + random() * 0.9];
+    const q = Math.sqrt(1 - y * y);
+    points.push(Math.cos(a) * q * 1800, y * 1800, Math.sin(a) * q * 1800);
+  }
+  const dots = new THREE.PointsMaterial({ color: '#fff', size: 3.2, sizeAttenuation: false, transparent: true, depthWrite: false });
+  const stars = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)), dots);
+  stars.renderOrder = -8;
+  group.add(stars);
+
+  return {
+    group,
+    update(by: number, ratio: number) {
+      sea.value = by;
+      for (const { m, y } of low) {
+        m.position.y = y + 130 * by;
+        m.scale.setScalar(1 - 0.38 * by);
+      }
+      for (const k of kinds) {
+        k.color.copy(now.cloud);
+        k.opacity = now.cloudA;
+      }
+      dots.opacity = now.stars;
+      dots.size = 1.6 * ratio;
+      stars.visible = now.stars > 0.01;
+    },
+  };
 }

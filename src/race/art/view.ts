@@ -1,15 +1,20 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Road, TUNING, type Game, type Vehicle } from '../game';
+import { LIMIT, Road, TUNING, type Game, type Vehicle } from '../game';
+import type { Region } from '../journey';
+import { air, light, now } from './air';
+import { CAR_LONG, train } from './built';
 import { car } from './car';
+import { Glows } from './glow';
 import { clamp, lerp, paint, seeded, smooth, wind } from './kit';
 import { lens } from './lens';
-import { LEAVES, nursery, SUN } from './plants';
+import { FLORA, nursery } from './plants';
 import { props } from './props';
 import { sky } from './sky';
 import { Magic } from './magic';
 import { Land } from './land';
+import { Vista } from './vista';
 import { materials } from './world';
 
 /** From everything to what an older phone can keep up with. */
@@ -97,19 +102,53 @@ class Puffs {
   }
 }
 
+/** Two beams falling on the road, wider and fainter further off. */
+function beam() {
+  const map = paint([128, 256], (g, w, h) => {
+    const image = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const [x, t] = [(i % w) / w - 0.5, 1 - Math.floor(i / w) / h];
+      let k = 0;
+      for (const c of [-0.09, 0.09]) k += Math.exp(-(((x - c * (0.8 + t * 0.8)) / (0.035 + t * 0.2)) ** 2) * 1.3);
+      image.data.set([255, 255, 255, 255 * clamp(k * 0.5 * smooth(t, 0, 0.16) * (1 - t) ** 1.5 * smooth(0.5 - Math.abs(x), 0, 0.1), 0, 1)], i * 4);
+    }
+    g.putImageData(image, 0, 0);
+  });
+  const rows = 14;
+  const g = new THREE.PlaneGeometry(1, 1, 1, rows - 1);
+  const uv = g.attributes.uv!;
+  const index: number[] = [];
+  for (let i = 0; i < rows; i++) {
+    uv.setXY(i * 2, 0, i / (rows - 1)).setXY(i * 2 + 1, 1, i / (rows - 1));
+    if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+  }
+  g.setIndex(index);
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color: '#ffe3b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(60, 1, 0.3, 2400);
-  private sun = new THREE.DirectionalLight('#fff1d2', 3.1);
-  private direction = SUN;
-  private heavens: THREE.Group;
+  private sun = new THREE.DirectionalLight();
+  private hemi = new THREE.HemisphereLight();
+  private direction = air.sun.value;
+  private heavens = sky();
+  private vista = new Vista();
   private lens: ReturnType<typeof lens>;
   private grow = nursery();
   private stuff = materials();
   private props = props();
   private world: Land | null = null;
   private spare: { game: Game; world: Land } | null = null;
+  private train = train();
+  private shine = new THREE.Mesh(new THREE.BufferGeometry(), this.stuff.glow);
+  private gleams = new Glows();
+  /** What the headlights fall on. */
+  private beam: THREE.Mesh;
+  private turned = 0; // the last leaf to change its colour
   private mine = car();
   /** The car turns over about its middle. */
   private pivot = new THREE.Group();
@@ -156,9 +195,11 @@ export class View {
     const { renderer, scene, sun } = this;
     renderer.info.autoReset = false;
     scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.8;
-    this.heavens = sky(this.direction);
-    scene.add(sun, sun.target, new THREE.HemisphereLight('#a9c8ff', '#b98a92', 1.35), this.heavens, this.puffs.points);
+    scene.add(sun, sun.target, this.hemi, this.heavens.group, this.vista.root, this.puffs.points, this.train.root);
+    this.train.root.visible = false;
+    this.shine.frustumCulled = false;
+    this.beam = beam();
+    scene.add(this.shine, this.beam);
 
     this.mine.root.position.y = -1;
     this.pivot.rotation.order = 'YXZ';
@@ -181,7 +222,7 @@ export class View {
     const c = new THREE.Color();
     for (const shape of this.grow.leaves) {
       const mesh = new THREE.InstancedMesh(shape, this.grow.litter, LEAF_COUNT / 3);
-      for (let i = 0; i < mesh.count; i++) mesh.setColorAt(i, c.set(LEAVES[Math.floor(this.random() * LEAVES.length)]!));
+      for (let i = 0; i < mesh.count; i++) mesh.setColorAt(i, c.set(FLORA.maple.leaves[Math.floor(this.random() * 6)]!));
       mesh.frustumCulled = false;
       this.leaves.push(mesh);
       scene.add(mesh);
@@ -220,6 +261,7 @@ export class View {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.lens.resize(w * ratio, h * ratio, l.samples);
+    this.vista.resize(h * ratio);
     this.puffs.high.value = this.magic.high.value = h * ratio;
     this.grow.thin(l.leaves);
   }
@@ -257,9 +299,11 @@ export class View {
     wind.value = this.time;
     if (game.over) this.ended += dt;
     const done = this.world!.update(game.s, !this.begun);
+    this.travel(game);
     this.drive(game, dt);
     this.others(game);
     this.follow(game, dt);
+    this.beyond(game);
     this.air(game, dt);
     this.puffs.step(dt);
     this.renderer.info.reset();
@@ -293,6 +337,85 @@ export class View {
   private slowest = 0;
   private best = 0;
 
+  /** The light here, and where it falls. */
+  private travel({ s, road }: Game) {
+    const { trip } = this.world!;
+    light(trip.light(s));
+    const { sun, hemi } = this;
+    sun.color.copy(now.sunC);
+    sun.intensity = now.sunI;
+    hemi.color.copy(now.hemi[0]!);
+    hemi.groundColor.copy(now.hemi[1]!);
+    hemi.intensity = now.hemiI;
+    this.scene.environmentIntensity = now.env;
+    air.inside.value = trip.span('tunnel', s - 6, 14);
+    // Foam takes on the light
+    const { foam } = this.stuff.works;
+    (foam as THREE.MeshBasicMaterial).color.setFromVector3(now.water);
+
+    // A train keeping pace, on its way across the valley
+    const m = trip.marks.find((m) => m.kind === 'train' && s > m.s - 520 && s < m.s + 260);
+    this.train.root.visible = !!m;
+    if (!m) return;
+    const line = trip.line(m);
+    this.train.at(line, clamp(line.leaves + 46 + (s - m.s + 60) * 0.62 + this.ended * 24, 0, line.long - CAR_LONG * 5));
+    void road;
+  }
+
+  /** What there is past the land, by what's in view and not just what's here. */
+  private beyond(game: Game) {
+    const { s, road } = game;
+    const { trip } = this.world!;
+    const ahead = (f: (s: number) => number) => [0, 90, 180, 270].reduce((sum, d) => sum + f(s + d), 0) / 4;
+    const sea = ahead((s) => trip.sea(s));
+    this.heavens.update(sea, this.renderer.getPixelRatio());
+    this.vista.update(this.camera.position, road, s, this.time, sea, ahead((s) => trip.much(s, 'clouds')), trip.much(s, 'snow') * (1 - air.inside.value));
+
+    // Headlights, and everyone's tail lights
+    const heads = Math.max(now.heads, air.inside.value * 0.35) * (game.fell ? 0 : 1);
+    this.beam.visible = heads > 0.02 && !game.over;
+    this.shine.visible = heads > 0.02;
+    if (!this.shine.visible) return;
+    const p = this.beam.geometry.attributes.position as THREE.BufferAttribute;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      const [x, z] = [(i % 2) - 0.5, Math.floor(i / 2) / (p.count / 2 - 1)];
+      this.world!.place(s + 2 + z * 45, game.x + x * 17, 0.11, v);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    p.needsUpdate = true;
+    (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.85 * heads * (1 - smooth(game.y, 0, 2.5));
+    const { gleams, world } = this;
+    if (!game.over) gleams.disc(this.mine.root.localToWorld(v.set(0, 1.08, 2.4)), 2.6, '#ff1e1e', 0.2 * heads);
+    for (const c of road.traffic) {
+      if (c.s < s - 10 || c.s > s + 300) continue;
+      const near = smooth(s + 330 - c.s, 0, 45);
+      const back = c.s - c.length / 2 - 0.15, wide = c.width / 2 - 0.3;
+      for (const x of [-wide, wide]) gleams.disc(world!.place(back, c.x + x, c.y + 0.82, v), 1.7, '#ff2020', 0.8 * heads * near);
+      gleams.pool((x, y) => world!.place(c.s + 14 + y * 11, c.x + x * 3, 0.1), '#ffe9bd', 0.3 * heads * near);
+    }
+    // Lamps on whatever's in the way, and up the sides of the way over it, or nobody would see them in time
+    const { length, width, height } = TUNING.ramp;
+    for (const r of road.ramps) {
+      if (r.s < s - 14 || r.s > s + 320) continue;
+      const near = heads * smooth(s + 340 - r.s, 0, 60);
+      for (const x of [-1, 1]) for (const k of [0.05, 0.5, 0.95]) gleams.disc(world!.place(r.s + k * length, r.x + (x * width) / 2, 0.25 + k * height, v), 1.5, '#ffb347', 0.95 * near);
+    }
+    for (const b of road.blocks) {
+      if (b.s < s - 14 || b.s > s + 320) continue;
+      const near = heads * smooth(s + 340 - b.s, 0, 60);
+      const [lo, hi] = [Math.max(b.from, -LIMIT), Math.min(b.to, LIMIT)];
+      const n = Math.max(Math.round((hi - lo) / 2.2), 1);
+      for (let i = 0; i <= n; i++) gleams.disc(world!.place(b.s - b.length / 2 - 0.4, lo + ((hi - lo) * i) / n, 1, v), 1.6, '#ff7a2a', 0.9 * near);
+    }
+    gleams.fill(this.shine.geometry, 320);
+  }
+
+  private region(s: number): Region {
+    const { a, b, t } = this.world!.trip.region(s);
+    return this.random() < t ? b : a;
+  }
+
   private drive(game: Game, dt: number) {
     const { road, s, x } = game;
     const { pivot, mine } = this;
@@ -315,7 +438,8 @@ export class View {
     this.pitch = lerp(this.pitch, up, ease(game.ramp ? 18 : 9));
     // A kickflip: right over sideways, slow to start and to finish, so it lands flat
     const over = game.flip && game.y > 0 && !game.ramp ? smooth(game.flight, 0.05, 0.88) * Math.PI * 2 * this.rolls : 0;
-    if (game.ramp) this.rolls = (Math.abs(game.vx) > 1 ? game.vx : -game.x) > 0 ? -1 : 1;
+    if (game.roll) this.rolls = -game.roll;
+    else if (game.ramp) this.rolls = (Math.abs(game.vx) > 1 ? game.vx : -game.x) > 0 ? -1 : 1;
 
     let [sink, tumble, spin] = [0, 0, 0];
     if (game.over) {
@@ -341,12 +465,14 @@ export class View {
     if (!dt || game.over && this.ended > 0.5) return;
     const [p, v, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
     const r = this.random;
+    const { leaves } = FLORA[this.region(s)];
+    const tint = new THREE.Color().setFromVector3(now.leaf);
     const forwards = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), -road.at(s).h);
     // Leaves whipped up behind, more the faster it goes
-    if (!game.over && game.y === 0 && r() < dt * (5 + game.speed * 0.12 + game.boostLevel * 16)) {
+    if (!game.over && game.y === 0 && r() < dt * (1 - air.inside.value) * (5 + game.speed * 0.12 + game.boostLevel * 16)) {
       mine.root.localToWorld(p.set((r() - 0.5) * 2.4, 0.15, 2));
       v.copy(forwards).multiplyScalar(game.speed * (0.45 + r() * 0.3)).add(new THREE.Vector3((r() - 0.5) * 7, 1.5 + r() * 3.5, (r() - 0.5) * 4));
-      this.puffs.add(p, v, c.set(LEAVES[Math.floor(r() * LEAVES.length)]!), { size: 0.1 + r() * 0.1, life: 0.7, fall: 7 });
+      this.puffs.add(p, v, c.set(leaves[Math.floor(r() * leaves.length)]!).multiply(tint), { size: 0.1 + r() * 0.1, life: 0.7, fall: 7 });
     }
     if ((drifting || game.over || game.scraping > 0) && game.y === 0) for (const side of [-0.88, 0.88]) {
       if (r() < dt * 38) {
@@ -454,7 +580,7 @@ export class View {
     camera.rotateZ(this.roll * calm);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    this.heavens.position.set(camera.position.x, 0, camera.position.z);
+    this.heavens.group.position.set(camera.position.x, 0, camera.position.z);
 
     this.sun.target.position.copy(look);
     this.sun.position.copy(look).addScaledVector(this.direction, 100);
@@ -479,7 +605,17 @@ export class View {
       m.compose(at, q.setFromEuler(e.set(l.spin.x * t, l.spin.y * t, l.spin.z)), size.set(s, s, s));
       this.leaves[Math.floor(i / each)]!.setMatrixAt(i % each, m);
     });
-    for (const mesh of this.leaves) mesh.instanceMatrix.needsUpdate = true;
+    const dry = air.inside.value < 0.5;
+    for (const mesh of this.leaves) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.visible = dry;
+    }
+    // They turn to what falls here, one at a time
+    const { leaves } = FLORA[this.region(game.s + 40)];
+    const i = (this.turned = (this.turned + 1) % LEAF_COUNT);
+    const one = this.leaves[Math.floor(i / each)]!;
+    one.setColorAt(i % each, new THREE.Color(leaves[Math.floor(this.random() * leaves.length)]!));
+    one.instanceColor!.needsUpdate = true;
 
     const show = this.still.matches || !game.s ? 0 : Math.max(game.boostLevel * (game.boostTier === 4 ? 1 : 0.7), 0.22 + clamp((game.speed - 52) / 40, 0, 1) * 0.2);
     this.streaks.visible = (show > 0.05 && !game.over) || !!this.warm.parent;

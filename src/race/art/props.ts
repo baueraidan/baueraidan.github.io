@@ -33,8 +33,9 @@ export function props() {
       k.add(new THREE.BoxGeometry(0.16, 0.2, deck), VERMILION, tilt.clone().multiply(at(s * (width / 2), 0, 0)));
       for (const f of [0.35, 0.65, 0.97]) k.box(0.2, height * f, 0.2, s * (width / 2 - 0.15), (height * f) / 2, -length * f, '#7d5233');
     }
-    // Which way to go
-    for (const z of [0.24, -0.02, -0.28]) for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(1.15, 0.05, 0.36), '#fff3d8', tilt.clone().multiply(at(s * 0.46, 0.02, z * deck, s * -0.62)));
+    // Which way to go: each arrow one piece, mitred at its point
+    const chevron = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.95, -0.42], [0, 0.26], [0.95, -0.42], [0.95, 0], [0, 0.68], [-0.95, 0]].map(([x, y]) => new THREE.Vector2(x, y! - 0.13))), { depth: 0.03, bevelEnabled: false }).rotateX(-Math.PI / 2);
+    for (const z of [0.24, -0.02, -0.28]) k.add(chevron, '#fff3d8', tilt.clone().multiply(at(0, 0.03, z * deck)));
   });
   const arrow = new THREE.PlaneGeometry(1.5, 1.5);
   const chevron = (blind: boolean) => paper((g, w, h) => {

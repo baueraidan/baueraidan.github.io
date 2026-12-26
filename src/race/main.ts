@@ -1,4 +1,4 @@
-import { Game, LIMIT, type Controls, type Event } from './game';
+import { DIFFICULTY, Game, LIMIT, type Controls, type Event } from './game';
 import { listen } from './input';
 import { View } from './art/view';
 
@@ -7,14 +7,17 @@ const canvas = find<HTMLCanvasElement>('road');
 const [score, best] = [find('score'), find('best')];
 const view = new View(canvas, matchMedia('(prefers-reduced-motion: reduce)'));
 
-const KEY = 'race.best.seconds';
+const KEY = `race.best.${DIFFICULTY}`;
 let record = 0;
 try {
+  // Times from before the difficulty last changed don't compare
+  for (const old of Object.keys(localStorage)) if (old.startsWith('race.best') && old !== KEY) localStorage.removeItem(old);
   record = Number(localStorage.getItem(KEY)) || 0;
 } catch {} // private windows may refuse
 
 const controls: Controls = { left: false, right: false, thumb: false };
-let game = new Game(controls);
+/** The first run starts at home, in autumn on a clear day (see Journey); after that, anywhere. */
+let game = new Game(controls, null, Math.floor(Math.random() * 1e8) * 8);
 /** The next run's road, made in spare moments so that going again is instant. */
 let next: Game | null = null;
 view.show(game);

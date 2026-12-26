@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { at, Kit, surface } from './kit';
 
 type Tones = { tile: string; ridge: string; wood: string; under: string; wall: string; timber: string; gold: string; stone: string };
-const c: Tones = { tile: '#4f6680', ridge: '#39495f', wood: '#d63c22', under: '#8f2c1c', wall: '#fff3dc', timber: '#8a5636', gold: '#f2c14e', stone: '#b9b0a6' };
+const STONE: Tones = { tile: '#4f6680', ridge: '#39495f', wood: '#d63c22', under: '#8f2c1c', wall: '#fff3dc', timber: '#8a5636', gold: '#f2c14e', stone: '#b9b0a6' };
+const c = STONE;
+/** The same, for plainer houses. */
+export const NIGHT: Tones = { ...STONE, tile: '#454b5e', ridge: '#2c3040', gold: '#5a4438', under: '#5a3428' };
 
 /** A tiled roof that sweeps up at the corners, from `a` by `b` at the eaves to `a2` by `b2` at the top (half sizes). */
 function roof(a: number, b: number, a2: number, b2: number, h: number, lift: number, drop = 0, ribs = true, [n, m] = [24, 5]) {
@@ -33,18 +36,20 @@ function roof(a: number, b: number, a2: number, b2: number, h: number, lift: num
 }
 
 /** The roof, its thick eaves, the timbers under it and the ridges down its corners. */
-function cover(kit: Kit, y: number, a: number, b: number, a2: number, b2: number, h: number, lift: number, thick = 0.32) {
-  kit.add(roof(a, b, a2, b2, h, lift), c.tile, at(0, y, 0));
-  const under = roof(a * 0.985, b * 0.985, a2, b2, h * 0.55, lift, thick, false, [10, 2]);
+export function cover(kit: Kit, y: number, a: number, b: number, a2: number, b2: number, h: number, lift: number, thick = 0.32, c = STONE, fine: [number, number] = [24, 5]) {
+  const plain = fine[0] < 20;
+  const bits = plain ? 6 : 12;
+  kit.add(roof(a, b, a2, b2, h, lift, 0, true, fine), c.tile, at(0, y, 0));
+  const under = roof(a * 0.985, b * 0.985, a2, b2, h * 0.55, lift, thick, false, plain ? [6, 1] : [10, 2]);
   under.index!.array.reverse();
   under.computeVertexNormals();
   kit.add(under, c.under, at(0, y, 0));
   // Edge of the eaves
   const edge: number[] = [];
   for (let side = 0; side < 4; side++) {
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < bits; i++) {
       const point = (k: number, low: number) => {
-        const u = (k / 12) * 2 - 1;
+        const u = (k / bits) * 2 - 1;
         const f = 1 + 0.045 * Math.abs(u) ** 4;
         const [x, z] = side === 0 ? [u * a, b] : side === 1 ? [a, -u * b] : side === 2 ? [-u * a, -b] : [-a, u * b];
         return [x * f, lift * Math.abs(u) ** 3.2 - low, z * f];
@@ -63,7 +68,7 @@ function cover(kit: Kit, y: number, a: number, b: number, a2: number, b2: number
       const f = 1 + 0.045 * (1 - v);
       return new THREE.Vector3(sx * (a + (a2 - a) * v) * f, h * v ** 1.6 + lift * (1 - v) ** 2 + 0.12, sz * (b + (b2 - b) * v) * f);
     }));
-    kit.add(new THREE.TubeGeometry(path, 8, 0.17, 4), c.ridge, at(0, y, 0));
+    kit.add(new THREE.TubeGeometry(path, plain ? 5 : 8, 0.17, plain ? 3 : 4), c.ridge, at(0, y, 0));
   }
 }
 
