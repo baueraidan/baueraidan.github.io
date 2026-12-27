@@ -741,7 +741,7 @@ export class View {
     shadows.begin();
     if (!game.over) shadows.add(this.world!.place(s, game.x, 0.05, at), lean(s), -(road.at(s).h + this.turned + this.slide), 0.98, 2.04, 1.86, game.y, 1, direction, strong);
     if (this.wreck) for (const b of [this.wreck.mine, this.wreck.other?.body, ...this.loose.values()]) if (b) this.under(game, b, strong);
-    for (const v of road.traffic) if (v.s > s - 15 && v !== this.wreck?.other?.v) shadows.add(this.world!.place(v.s, v.x, 0.05 + (v.oncoming ? v.y : 0), at), lean(v.s), -road.at(v.s).h, v.width / 2, v.length / 2, v.height, v.oncoming ? 0 : v.y, smooth(s + 230 - v.s, 0, 60), direction, strong);
+    for (const v of road.traffic) if (v.s > s - 15 && v.s < s + 230 && v !== this.wreck?.other?.v) shadows.add(this.world!.place(v.s, v.x, 0.05 + (v.oncoming ? v.y : 0), at), lean(v.s), -road.at(v.s).h, v.width / 2, v.length / 2, v.height, v.oncoming ? 0 : v.y, smooth(s + 230 - v.s, 0, 60), direction, strong);
     shadows.end();
   }
 

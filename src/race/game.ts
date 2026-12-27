@@ -226,6 +226,9 @@ export function seeded(a: number) {
   };
 }
 
+/** Metres of road that are planned past what's laid. */
+const PLANNED = 4000;
+
 export class Road {
   blocks: Block[] = [];
   ramps: Ramp[] = [];
@@ -369,8 +372,9 @@ export class Road {
 
   /** Makes sure there's road from `from` to `to`, and forgets what's behind. */
   extend(from: number, to: number) {
-    // Traffic is seen well before the place it's met, and what's built beside the road needs to know what's coming.
-    while (this.built < to + 1300) this.section();
+    // Traffic is seen well before the place it's met. What the road goes through has to be settled before any of it's
+    // laid, and that takes knowing the corner after next, which late in a run is a long way on. See Journey.site.
+    while (this.built < to + PLANNED) this.section();
     while (this.first + (this.points.length - 1) * STEP < to) {
       const s = this.first + (this.points.length - 0.5) * STEP;
       const { x, z, h } = this.points.at(-1)!;
@@ -855,6 +859,8 @@ export class Game {
   /** Traffic keeps a share of the car's own speed, so it's always met where it was meant to be. */
   private move() {
     for (const v of this.road.traffic) {
+      // Too far off to be anywhere yet
+      if (v.meet > this.s + 2400) continue;
       if (v.oncoming) {
         v.s = v.meet + (v.meet - this.s) * T.meet.speed;
         const m = this.road.meet(v.s);
