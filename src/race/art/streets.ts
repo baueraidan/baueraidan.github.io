@@ -364,9 +364,10 @@ const neon: Place = (g, site, _w, k, here) => {
   // A hoop of light over the road, less often, and a road that crosses overhead
   for (const [s, i] of every(92, 156, site)) {
     if (here.much(s) < 0.95 || (here.meet && !here.both)) continue;
-    const [lo, hi] = [here.left(s) - 1.5, ROAD_HALF + 1.5], points = Array.from({ length: 30 }, (_, j) => { const u = Math.PI * (j / 29); return g.place(s, lerp(lo, hi, 0.5 - Math.cos(u) / 2), Math.sin(u) ** 0.55 * 14.2); });
+    const [lo, hi] = [here.left(s) - 1.5, ROAD_HALF + 1.5], hoop = (s: number) => Array.from({ length: 30 }, (_, j) => { const u = Math.PI * (j / 29); return g.place(s, lerp(lo, hi, 0.5 - Math.cos(u) / 2), Math.sin(u) ** 0.55 * 14.2); }), points = hoop(s);
     trimmed.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 40, 0.3, 5), '#4a4498');
-    bands.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => p.clone().add(V(0, -0.12, 0.28)))), 40, 0.13, 5), i % 2 ? CYAN : PINK);
+    // The light's on the side that's driven towards, whichever way the road goes
+    bands.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hoop(s - 0.3)), 40, 0.13, 5), i % 2 ? CYAN : PINK);
     for (let j = 0; j < 30; j += 3) glow.disc(points[j]!, 2.6, i % 2 ? CYAN : PINK, 0.36);
   }
   for (const [s, i] of every(170, 432, site)) {

@@ -125,7 +125,7 @@ export class Magic {
     this.tint.value.copy(colors[0]!);
     if (dt) {
       for (const t of this.trail) t.age += dt;
-      this.trail.unshift({ a: new THREE.Vector3(-0.78, 0.02, 1.9).applyMatrix4(car.matrixWorld), b: new THREE.Vector3(0.78, 0.02, 1.9).applyMatrix4(car.matrixWorld), age: 0 });
+      this.trail.unshift({ a: new THREE.Vector3(-0.66, -0.17, 1.98).applyMatrix4(car.matrixWorld), b: new THREE.Vector3(0.66, -0.17, 1.98).applyMatrix4(car.matrixWorld), age: 0 });
     }
     // They fall behind more slowly than the road does, so there's a length of them to see.
     const at = this.ribbon.geometry.attributes.position as THREE.BufferAttribute;

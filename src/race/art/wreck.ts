@@ -21,7 +21,8 @@ export class Body {
   private t = new THREE.Vector3();
   private back = new THREE.Quaternion();
 
-  constructor(readonly half: THREE.Vector3) {
+  /** `top` is how high its roof is above its middle, as a share of half its height. */
+  constructor(readonly half: THREE.Vector3, private top = 0.92) {
     const { x, y, z } = half;
     this.slow = new THREE.Vector3(3 / (y * y + z * z), 3 / (x * x + z * z), 3 / (x * x + y * y)).multiplyScalar(0.8);
   }
@@ -44,7 +45,7 @@ export class Body {
     this.w.multiplyScalar(1 - 0.25 * dt);
     const { r, at, go, n, j } = this;
     for (let i = 0; i < 8; i++) {
-      r.set(i & 1 ? 1 : -1, i & 2 ? 0.92 : -1, i & 4 ? 1 : -1).multiply(this.half).applyQuaternion(this.q);
+      r.set(i & 1 ? 1 : -1, i & 2 ? this.top : -1, i & 4 ? 1 : -1).multiply(this.half).applyQuaternion(this.q);
       at.copy(this.p).add(r);
       // The ground, then whatever's at the sides
       for (let k = 0; k < 2; k++) {
@@ -70,7 +71,7 @@ export class Body {
 
 /** The end of a run: the car thrown over and over, and whatever it hit thrown too. */
 export class Wreck {
-  readonly mine = new Body(new THREE.Vector3(1.0, 0.94, 2.03));
+  readonly mine = new Body(new THREE.Vector3(1.0, 0.94, 2.05), 0.68);
   other: { v: Vehicle; body: Body } | null = null;
   t = 0;
   /** Seconds as they're felt: slow at the blow. */

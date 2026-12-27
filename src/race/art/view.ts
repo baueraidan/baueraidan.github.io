@@ -52,6 +52,9 @@ const MANY = 520;
 const LEAF_COUNT = 90;
 const STREAKS = 54;
 
+/** The fastest the wheels are seen to turn, in radians a second. */
+const SPIN = 20;
+
 /** Sparks, smoke and dust: soft discs. */
 class Puffs {
   readonly points: THREE.Points;
@@ -557,7 +560,7 @@ export class View {
     p.needsUpdate = true;
     (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.85 * heads * (1 - smooth(game.y, 0, 2.5));
     const { gleams, world } = this;
-    if (!game.over) gleams.disc(this.mine.root.localToWorld(v.set(0, 1.08, 2.4)), 2.6, '#ff1e1e', 0.2 * heads);
+    if (!game.over) gleams.disc(this.mine.root.localToWorld(v.set(0, 0.83, 2.4)), 2.6, '#ff1e1e', 0.2 * heads);
     for (const c of road.traffic) {
       if (c.s < s - 10 || c.s > s + 300 || c === this.wreck?.other?.v) continue;
       const near = smooth(s + 330 - c.s, 0, 45);
@@ -652,7 +655,8 @@ export class View {
     mine.body.rotation.z = this.lean;
     mine.wheels.forEach((w, i) => {
       if (i < 2) w.rotation.y = -(turn * 1.5 - this.slide * 0.9);
-      w.rotation.x -= (game.speed * dt) / 0.47;
+      // Never so fast that the spokes land on one another from frame to frame, which looks like flicker, or going backwards
+      w.rotation.x -= SPIN * Math.tanh(game.speed / 0.47 / SPIN) * dt;
     });
     mine.turn();
 
@@ -739,7 +743,7 @@ export class View {
     const strong = clamp(now.sunI / 3.1, 0.3, 1) * 0.66 * (1 - air.inside.value);
     const lean = (s: number) => Math.atan((road.y(s + 2) - road.y(s - 2)) / 4);
     shadows.begin();
-    if (!game.over) shadows.add(this.world!.place(s, game.x, 0.05, at), lean(s), -(road.at(s).h + this.turned + this.slide), 0.98, 2.04, 1.86, game.y, 1, direction, strong);
+    if (!game.over) shadows.add(this.world!.place(s, game.x, 0.05, at), lean(s), -(road.at(s).h + this.turned + this.slide), 0.98, 2.04, 1.52, game.y, 1, direction, strong);
     if (this.wreck) for (const b of [this.wreck.mine, this.wreck.other?.body, ...this.loose.values()]) if (b) this.under(game, b, strong);
     for (const v of road.traffic) if (v.s > s - 15 && v.s < s + 230 && v !== this.wreck?.other?.v) shadows.add(this.world!.place(v.s, v.x, 0.05 + (v.oncoming ? v.y : 0), at), lean(v.s), -road.at(v.s).h, v.width / 2, v.length / 2, v.height, v.oncoming ? 0 : v.y, smooth(s + 230 - v.s, 0, 60), direction, strong);
     shadows.end();
