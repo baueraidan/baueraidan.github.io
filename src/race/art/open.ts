@@ -93,7 +93,7 @@ const PALMS: Palm[] = [
   { tall: 5, lean: 1, bend: 0.7, fronds: 13, long: 3.9, droop: 0.55, green: ['#4a9a38', '#d2e464'], nuts: false }, { tall: 10, lean: -3.4, bend: 1.6, fronds: 10, long: 4.4, droop: 1, green: ['#348038', '#d8c45c'], nuts: true }, { tall: 2.2, lean: 0.4, bend: 0, fronds: 14, long: 3.6, droop: 0.4, green: ['#2f8a40', '#b4e060'], nuts: false },
 ];
 const palms: THREE.BufferGeometry[] = [];
-function palm(kind: number) {
+export function palm(kind: number) {
   if (palms[kind]) return palms[kind]!;
   const { tall, lean, bend, fronds, long, droop, green, nuts } = PALMS[kind]!, kit = new Kit(), r = seeded(kind * 31 + 7);
   const spine = (t: number) => V(lean * t ** 1.6 - bend * Math.sin(t * Math.PI) * 0.6, tall * t, bend * 0.3 * Math.sin(t * 2.4));
@@ -121,7 +121,7 @@ function palm(kind: number) {
   return (palms[kind] = kit.merge());
 }
 /** Whatever's been put together already, in its own colours, a little changed. */
-const again = (kit: Kit, shape: THREE.BufferGeometry, m: THREE.Matrix4, tint = 1) => { const c = shape.attributes.color as THREE.BufferAttribute, one = new THREE.Color(); kit.add(shape, (_x, _y, _z, i) => one.fromBufferAttribute(c, i).multiplyScalar(tint), m); };
+export const again = (kit: Kit, shape: THREE.BufferGeometry, m: THREE.Matrix4, tint = 1) => { const c = shape.attributes.color as THREE.BufferAttribute, one = new THREE.Color(); kit.add(shape, (_x, _y, _z, i) => one.fromBufferAttribute(c, i).multiplyScalar(tint), m); };
 const SHADES = [['#e8483c', '#fff6e4'], ['#2a86c8', '#fff6e4'], ['#ffc02e', '#fff6e4'], ['#28a89a', '#ffe9a8'], ['#ff8ab0', '#fff6e4'], ['#ff7a30', '#ffe08a'], ['#8a5ac8', '#ffe4f4'], ['#ffffff', '#ffffff']] as const;
 const palmy: Place = (g, site, w, _k, here) => {
   const { from, to, group } = site, r = seeded(from * 7 + 4), kit = new Kit(), at = setter(g), v = V(), more = nothing();

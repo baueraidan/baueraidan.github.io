@@ -572,6 +572,12 @@ export class View {
         continue;
       }
       const back = c.s - c.length / 2 - 0.15, wide = c.width / 2 - 0.3;
+      // Ice has them in it
+      const wet = c.s < s + 170 ? world!.trip.much(c.s, 'ice') * smooth(s + 170 - c.s, 0, 60) * (1 - air.inside.value) : 0;
+      if (wet > 0.02) {
+        gleams.pool((x, y) => world!.place(back - 1.5 + y * 1.5, c.x + x * (wide + 0.9), 0.08), '#ff2a24', 0.75 * wet);
+        gleams.pool((x, y) => world!.place(back - 1.2 + y * 2.6, c.x + x * (wide + 0.8), 0.08), '#bfe6ff', 0.3 * wet);
+      }
       for (const x of [-wide, wide]) gleams.disc(world!.place(back, c.x + x, c.y + 0.82, v), 1.7, '#ff2020', 0.8 * heads * near);
       gleams.pool((x, y) => world!.place(c.s + 14 + y * 11, c.x + x * 3, 0.1), '#ffe9bd', 0.3 * heads * near);
     }
@@ -664,7 +670,7 @@ export class View {
     const tint = new THREE.Color().setFromVector3(now.leaf);
     const forwards = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), -road.at(s).h);
     // Leaves whipped up behind, more the faster it goes
-    if (game.y === 0 && r() < dt * (1 - air.inside.value) * (5 + game.speed * 0.12 + game.boostLevel * 16)) {
+    if (this.region(s) !== 'ice' && game.y === 0 && r() < dt * (1 - air.inside.value) * (5 + game.speed * 0.12 + game.boostLevel * 16)) {
       mine.root.localToWorld(p.set((r() - 0.5) * 2.4, 0.15, 2));
       v.copy(forwards).multiplyScalar(game.speed * (0.45 + r() * 0.3)).add(new THREE.Vector3((r() - 0.5) * 7, 1.5 + r() * 3.5, (r() - 0.5) * 4));
       this.puffs.add(p, v, c.set(leaves[Math.floor(r() * leaves.length)]!).multiply(tint), { size: 0.1 + r() * 0.1, life: 0.7, fall: 7 });
@@ -901,6 +907,8 @@ export class View {
     const wrap = (v: number, n: number) => ((v % n) + n) % n;
     const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const each = LEAF_COUNT / 3;
+    // There's nothing for them to fall from on the ice
+    const some = 1 - smooth(this.world!.trip.much(game.s + 20, 'ice'), 0.1, 0.8);
     this.drift.forEach((l, i) => {
       l.p.x -= dt * (1.4 + Math.sin(this.time * 1.5 + i) * 1.2);
       l.p.y -= dt * l.fall;
@@ -909,11 +917,11 @@ export class View {
       at.set(eye.x + ahead.x * 30 + wrap(l.p.x - eye.x, box[0]) - 22, eye.y - 5 + wrap(l.p.y - eye.y, box[1]), eye.z + ahead.z * 30 + wrap(l.p.z - eye.z, box[2]) - 37);
       const t = this.time * 2.4 + i;
       // Never so near as to be a smudge on the glass
-      const s = l.size * smooth(at.distanceTo(eye), 3, 7) * 1.25;
+      const s = l.size * smooth(at.distanceTo(eye), 3, 7) * 1.25 * some;
       m.compose(at, q.setFromEuler(e.set(l.spin.x * t, l.spin.y * t, l.spin.z)), size.set(s, s, s));
       this.leaves[Math.floor(i / each)]!.setMatrixAt(i % each, m);
     });
-    const dry = air.inside.value < 0.5;
+    const dry = air.inside.value < 0.5 && some > 0;
     for (const mesh of this.leaves) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.visible = dry;

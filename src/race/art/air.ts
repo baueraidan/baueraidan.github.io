@@ -3,6 +3,7 @@ import type { Blend, Light } from '../journey';
 
 /** The light, by time of day and place. Everything here can be mixed, so one gives way smoothly to the next. */
 type Mood = {
+  aurora: number;
   sun: number[]; sunC: string; sunI: number; hemi: [string, string]; hemiI: number; env: number;
   high: string; mid: string; low: string;
   /** The sun or moon in the sky ahead: its glow, how bright and how tight that is, and how big the disc is. */
@@ -16,6 +17,7 @@ type Mood = {
   lamps: number; heads: number;
 };
 const day: Mood = {
+  aurora: 0,
   sun: [0.42, 0.74, 0.52], sunC: '#fff1d2', sunI: 3.1, hemi: ['#a9c8ff', '#b98a92'], hemiI: 1.35, env: 0.8,
   high: '#1766d1', mid: '#4fa3ee', low: '#d3ecfa', glow: '#ffeebf', glowI: 0, glowAt: [0.2, 0.3, -1], glowWide: 20, disc: 0,
   range: '#ffffff', rangeMix: 0, cloud: '#ffffff', cloudA: 1, stars: 0,
@@ -40,6 +42,8 @@ const MOODS: Record<Light, Mood> = {
   neon: { ...day, sun: [-0.4, 0.6, 0.4], sunC: '#ff8ad8', sunI: 1.3, hemi: ['#5a6cff', '#c03a9a'], hemiI: 1.1, env: 0.35, high: '#080a2c', mid: '#2a1a66', low: '#8a3aa8', fog: ['#241a6a', '#6a3aa8', '#c878d0'], glow: '#ff6ab0', glowI: 0.2, glowAt: [0.05, 0.03, -1], glowWide: 5, range: '#241a58', rangeMix: 1, cloud: '#8a4aa8', cloudA: 0.55, haze: '#7a3aa8', hazeFrom: 70, hazeLong: 360, hazeMax: 0.72, leaf: [0.5, 0.35, 0.7], stars: 0.5, lamps: 1.2, heads: 0.45 },
   star: { ...day, sun: [-0.2, 0.7, -0.5], sunC: '#c8c4ff', sunI: 1.5, hemi: ['#7a78f0', '#d070b0'], hemiI: 1.25, env: 0.35, high: '#070a38', mid: '#151468', low: '#c860b8', glow: '#ffd8f0', glowI: 0.5, disc: 2, glowAt: [-0.12, 0.3, -1], glowWide: 60, range: '#4a3a90', rangeMix: 1, cloud: '#b070c0', cloudA: 0, haze: '#8a62c4', hazeFrom: 130, hazeLong: 620, hazeMax: 0.35, leaf: [0.6, 0.5, 0.9], stars: 1, lamps: 1, heads: 0.2, fog: ['#4a4192', '#9a68b8', '#f7b9d6'] },
   islands: { ...day, sun: [0.5, 0.65, 0.5], sunC: '#fff0cc', sunI: 3.1, hemi: ['#a9ccff', '#c89ab0'], hemiI: 1.4, high: '#1a6ad8', mid: '#5fb2f4', low: '#ffe6dc', glow: '#fff0d0', glowI: 0.3, glowAt: [0.2, 0.1, -1], glowWide: 6, range: '#b8b4e8', rangeMix: 0.9, cloud: '#ffffff', haze: '#bcdcf6', hazeFrom: 130, hazeLong: 560, hazeMax: 0.8, fog: ['#8ea6de', '#e2e9ff', '#fffaf0'] },
+  ice: { ...day, aurora: 1, sun: [-0.35, 0.6, 0.4], sunC: '#c4e6ff', sunI: 2.5, hemi: ['#6fa6f4', '#5a70cc'], hemiI: 1.35, env: 0.45, high: '#060c3c', mid: '#142f80', low: '#7fd8e8', glow: '#a8f0ff', glowI: 0.25, glowAt: [0.1, 0.02, -1], glowWide: 5, range: '#3a66b4', rangeMix: 1, cloudA: 0, haze: '#5fa8dc', hazeFrom: 90, hazeLong: 460, hazeMax: 0.75, leaf: [0.5, 0.7, 0.95], water: [0.35, 0.7, 1.05], stars: 1, sea: ['#123f8c', '#2a86c0', '#8fe0f0'], lamps: 0.6, heads: 0.35 },
+  jungle: { ...day, sun: [0.45, 0.66, -0.3], sunC: '#ffe9a0', sunI: 2.9, hemi: ['#94d8c8', '#3c6a50'], hemiI: 1.05, env: 0.5, high: '#2c8cd0', mid: '#8fd4d8', low: '#fdf2bc', glow: '#fff4b0', glowI: 0.7, glowAt: [0.08, 0.16, -1], glowWide: 6, range: '#5fae9c', rangeMix: 0.85, cloudA: 0, haze: '#b4dca4', hazeFrom: 50, hazeLong: 270, hazeMax: 0.75, leaf: [0.86, 0.92, 0.82], water: [0.9, 1.15, 0.9] },
   lava: { ...day, sun: [0.5, 0.5, 0.3], sunC: '#ff8a4a', sunI: 1.7, hemi: ['#6a4a78', '#ff5a1e'], hemiI: 1.1, env: 0.25, high: '#1a0c1c', mid: '#5a1c1c', low: '#ff8a3c', glow: '#ffb050', glowI: 0.4, glowAt: [0, 0.1, -1], glowWide: 6, range: '#3a1418', rangeMix: 1, cloudA: 0, haze: '#c8441e', hazeFrom: 60, hazeLong: 300, hazeMax: 0.6, leaf: [1, 0.6, 0.4], lamps: 0.6, heads: 0.35 },
   temple: { ...day, sun: [-0.25, 0.8, -0.1], sunC: '#ffd9a0', sunI: 1.9, hemi: ['#ffdfae', '#a8653a'], hemiI: 1.25, env: 0.5, high: '#8ec6e8', mid: '#dff0e6', low: '#fff6dc', cloudA: 0, haze: '#ffdf9e', hazeFrom: 30, hazeLong: 260, hazeMax: 0.42, leaf: [1, 0.95, 0.9] },
   reef: { ...day, sun: [0.1, 0.95, 0.15], sunC: '#c8f6ff', sunI: 2, hemi: ['#6ad4ee', '#1a5a8a'], hemiI: 1.3, env: 0.4, high: '#7fe6f4', mid: '#1f9cc8', low: '#0b4f8e', glow: '#c8fbff', glowI: 0, cloudA: 0, range: '#0d4f86', rangeMix: 1, haze: '#1479b0', hazeFrom: 22, hazeLong: 125, hazeMax: 0.95, leaf: [0.6, 0.9, 1], lamps: 0.2, heads: 0.15 },
@@ -67,7 +71,7 @@ export const air = {
   sun: { value: now.sun }, leaf: { value: now.leaf }, water: { value: now.water }, lamps: { value: 0 },
   sunlight: { value: new THREE.Color() }, skylight: { value: new THREE.Color() },
   haze: { value: now.haze }, hazing: { value: new THREE.Vector3() },
-  high: { value: now.high }, mid: { value: now.mid }, low: { value: now.low }, stars: { value: 0 },
+  aurora: { value: 0 }, high: { value: now.high }, mid: { value: now.mid }, low: { value: now.low }, stars: { value: 0 },
   range: { value: now.range }, rangeMix: { value: 0 },
   deep: { value: now.sea[0]! }, shoal: { value: now.sea[1]! }, shine: { value: now.sea[2]! },
   fog: now.fog.map((value) => ({ value })),
@@ -100,6 +104,7 @@ export function light({ a, b, t }: Blend<Light>) {
   });
   air.lamps.value = now.lamps;
   air.stars.value = now.stars;
+  air.aurora.value = now.aurora;
   air.rangeMix.value = now.rangeMix;
   air.hazing.value.set(now.hazeFrom, now.hazeLong, now.hazeMax);
   air.sunlight.value.copy(now.sunC).lerp(new THREE.Color('#fff'), 0.28).multiplyScalar(now.sunI * 0.85);

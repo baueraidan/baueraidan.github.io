@@ -69,6 +69,12 @@ export const FLORA: Record<Region, Flora> = {
   },
   festival: { ...maple, open: true, dirt: '#8a7466' },
   neon: { ...maple, wooded: 0, open: true, lush: 0, bushes: [], leaves: ['#ff8ad8', '#6ae0ff', '#ffe08a'], grass: ['#1c1a4c', '#2c2868'], litter: ['#241f58', '#38307c'], rock: ['#5a5298', '#8880c8'], dirt: '#6a64a4' },
+  ice: { ...maple, wooded: 0, open: true, lush: 0, bushes: [], leaves: ['#ffffff', '#e8f6ff'], grass: ['#dff2fc', '#ffffff'], litter: ['#cfeaf8', '#f4fbff'], littered: 0.3, rock: ['#3aa4e4', '#a8e4fa'], dirt: '#ffffff' },
+  jungle: {
+    ...maple, wooded: 0.75, open: true, lush: 1, pinewood: 1, trees: [['#0f5238', '#2f8f45', '#9fd84e'], ['#12583c', '#3a9c48', '#b4e052'], ['#0d4a3c', '#2a8450', '#86cc58'], ['#1a6034', '#4aa63e', '#cbe858'], ['#0f5238', '#268a4c', '#94d45a']],
+    bushes: [['#12603a', '#36a04a', '#b0e45a'], ['#0f5440', '#2c9058', '#8ad868'], ['#1c6a34', '#5ab43e', '#d8f060'], ['#a01c4c', '#f0406c', '#ffa090']], leaves: ['#8acc48', '#c8e05a', '#5aa848', '#ff9ac0'],
+    grass: ['#1f7038', '#5aa83e'], litter: ['#4a6a34', '#6f8a3c'], littered: 0.6, rock: ['#4c5f50', '#98a884'], dirt: '#6f7a40',
+  },
   star: { ...maple, wooded: 0, open: true, lush: 0, bushes: [], leaves: ['#ffffff', '#bfe0ff', '#ffc8ee'], grass: ['#3a3490', '#7a62c8'], litter: ['#4a3fa4', '#9a80e0'], rock: ['#4a3fa4', '#a890f0'], dirt: '#8a78d8' },
   islands: {
     ...maple, wooded: 0, open: true, lush: 0.9, leaf: 1, trees: [['#b8557c', '#f29abb', '#ffd9e6'], ['#c4688c', '#f7b0ca', '#ffe6ee'], ['#a84a74', '#ea88ae', '#ffc8dc'], ['#4a8a44', '#7cbc50', '#c0e070'], ['#b8557c', '#f4a4c0', '#ffdfe9']],
@@ -289,7 +295,7 @@ export function nursery() {
   const random = seeded(5);
   const crowns = {
     near: template(crown(random, 30, 1.05)), mid: template(crown(random, 10, 1.6)), far: template(crown(random, 3.4, 2.5)),
-    pine: template(pine(random, 22, 1.5)), bush: template(bush(random, 15, 0.62)), cane: template(bamboo(random, 9, 1.12)),
+    pine: template(pine(random, 22, 1.5)), bush: template(bush(random, 15, 0.62)), cane: template(bamboo(random, 9, 1.12)), sprig: template(bush(random, 4, 1.15)),
   };
   /** The least of a pixel a leaf can cover and be drawn: half, where there's no telling how much of it. */
   const least = { value: 0.05 };

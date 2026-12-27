@@ -12,7 +12,7 @@ import { MAPLES, type Plant } from './plants';
  * city's lights. */
 
 /** What a place knows of the road through it: how much of the place there is, the left edge of whatever's driven on, and the other road. */
-export type Here = { much: (s: number) => number; /** how much of an edge the road has, where there's nothing by it */ rim: (s: number) => number; left: (s: number) => number; meet: Meet | null; both: boolean };
+export type Here = { much: (s: number) => number; /** how much of an edge the road has, where there's nothing by it */ rim: (s: number) => number; left: (s: number) => number; /** how much of a cliff the ice comes to on the left */ wall: (s: number) => number; meet: Meet | null; both: boolean };
 export type Place = (g: Ground, site: Site, w: Works, k: Bakeds, here: Here) => Extra;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);

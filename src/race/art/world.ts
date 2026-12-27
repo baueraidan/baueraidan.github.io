@@ -17,6 +17,7 @@ import { bloom, field, OPEN } from './open';
 import { STREETS } from './streets';
 import { hall, lantern, pagoda } from './temples';
 import { RIVER } from './vista';
+import { clearing, heading, iceLay, jungleLay, WILD } from './wild';
 
 /** The land along the road. The game says where the road goes; everything else follows from that, so the same
  * road always has the same land. It's made a slice at a time, just ahead of the car. */
@@ -40,7 +41,7 @@ const indoors = (m: Mark | null): m is Mark & { kind: Hall } => !!m && (HALLS as
 const SHORE = 62;
 /** The lie of the land in places that have their own: how high it is so far out on one side, given what it would be
  * otherwise. `n` is rough and `fine` finer. */
-type Lay = (o: { h: number; out: number; side: number; base: number; n: number; fine: number; x: number; z: number; /** how much of the land there is no land for, 0 to 1 */ bare: number }) => number;
+export type Lay = (o: { h: number; out: number; side: number; base: number; n: number; fine: number; x: number; z: number; /** how much of the land there is no land for, 0 to 1 */ bare: number; /** how much of the glacier there is */ wall: number }) => number;
 // It holds up the edge of the road until there's something else there, then drops from under it
 const gone: Lay = ({ h, out, base, bare }) => { const k = smooth(bare, 0.6, 0.95); return Math.min(h, lerp(base - 0.4, RIVER - 16, smooth(out, -5 * k, 15 - 6 * k))); };
 const LAY: Partial<Record<Region, Lay>> = {
@@ -50,7 +51,7 @@ const LAY: Partial<Record<Region, Lay>> = {
     ? base + 0.1 + smooth(out, 1, 9) * 0.5 + smooth(out, 4, 26) * (3.4 * fbm(x * 0.05, z * 0.05, 3) - 0.6) + fine * Math.min(out, 5) * 0.5 + smooth(out, 34, 130) * (12 + 40 * n)
     : lerp(base + 0.05, RIVER - 0.1, smooth(out, 1, 17) * 0.6 + Math.min(Math.max(out - 1, 0) / 18, 1) * 0.4) + fine * Math.min(out, 5) * 0.35 * smooth(out, 20, 10) - smooth(out, 17, 60) * 10),
   desert: ({ out, base, n, fine, x, z }) => base + 0.05 + smooth(out, 1, 30) * (6.5 * fbm(x * 0.018 + 3, z * 0.018, 3) - 2) + fine * Math.min(out, 5) * 0.35 + smooth(out, 70, 200) * 20 * n,
-  star: gone, neon: gone, islands: gone,
+  star: gone, neon: gone, islands: gone, ice: iceLay, jungle: jungleLay,
 };
 
 const shared = (mesh: THREE.Mesh) => (share(mesh.geometry), mesh);
@@ -201,6 +202,16 @@ export class World {
     return lerp(3.2 + wave(s, 45, 1) * 2.2, 0.45, this.trip.much(s, ...BARE));
   }
 
+  /** How much of a cliff the ice comes to on the left, 0 to 1. It stands back for another road until that's alongside. */
+  glacier(s: number) {
+    let least = 1;
+    for (const m of this.road.meets) {
+      const out = Math.max(m.from - s, s - m.to);
+      if (out < SEEN + 90) least = Math.min(least, Math.max(smooth(out, SEEN + 10, SEEN + 90), smooth(-PAINT - out + 20, 0, 60)));
+    }
+    return least;
+  }
+
   /** The height of the land at a point beside the road. */
   height(s: number, d: number, x: number, z: number) {
     // The land stays where it was where the road goes down into it
@@ -250,7 +261,7 @@ export class World {
     const [p, q] = [LAY[land.a], LAY[land.b]];
     if (p || q) {
       const side = d < (lo + hi) / 2 ? -1 : 1, out = side < 0 ? lo - 1.15 - d : d - hi - 1.25;
-      const bare = trip.much(s, ...VOID), o = { h, out, side, base, n, fine, x, z, bare };
+      const bare = trip.much(s, ...VOID), o = { h, out, side, base, n, fine, x, z, bare, wall: this.glacier(s) };
       const own = lerp(p ? p(o) : h, q ? q(o) : h, land.t);
       // Where another road is near the ground is its business too
       if (out > 0) h = apart && !VOID.some((v) => v === land.a || v === land.b) ? lerp(own, Math.min(h, Math.max(own, base + this.road.rise(apart, s)) + 0.8 + n), 1 - smooth(beyond - OTHER - d, 24, 60)) : own;
@@ -313,14 +324,18 @@ export class World {
       color.lerp(blend(f.rock, n * 0.9 + fine * 0.7 - 0.25, dab), smooth(steep, 0.95, 1.7) * 0.92);
       if (r === 'flowers') color.lerp(field(x, z, dab), smooth(out, 26, 32) * 0.9 * (1 - smooth(steep, 0.45, 0.9)));
       if (r === 'snow') color.lerp(blend(DRIFT, n + fine * 0.4, dab), (1 - smooth(steep, 0.75, 1.5)) * 0.96);
+      if (r === 'ice') {
+        color.set('#2f9fe0').lerp(dab.set('#8fdcf8'), n * 1.3).lerp(dab.set('#f4fbff'), 1 - smooth(steep + (fine - 0.5) * 0.5, 0.5, 1.2));
+        if (y < RIVER + 3) color.lerp(dab.set('#7fd4f4'), smooth(fbm(x * 0.03, z * 0.03, 3), 0.42, 0.62) * 0.75 * smooth(out, 9, 20));
+      }
       return color;
     };
     const { a, b, t } = this.trip.region(s);
     cover(a, color);
     // One gives way to the next in patches
     if (t && a !== b) color.lerp(cover(b, other), smooth(t + (n - 0.5) * 0.9 * (1 - Math.abs(t * 2 - 1)), 0.2, 0.8));
-    // Damp, then sand, down to the water
-    color.lerp(tone('#b9a87c', '#d8c79c', n), 1 - smooth(y, RIVER + 1.5, RIVER + 7));
+    // Damp, then sand, down to the water. Ice has neither
+    color.lerp(tone('#b9a87c', '#d8c79c', n), (1 - smooth(y, RIVER + 1.5, RIVER + 7)) * (1 - this.trip.much(s, 'ice')));
     return color.multiplyScalar(lerp(0.62, 1, smooth(y, RIVER - 0.6, RIVER + 1.3)));
   }
 
@@ -448,6 +463,7 @@ export class World {
       const { trip } = this;
       if (out < (d < 0 ? 15 : 17) + 12 * trip.much(s, ...TOWN) + 16 * trip.much(s, 'flowers', 'palm') || (d > 0 && trip.sea(s) > 0.4) || trip.span('bridge', s, 60) > 0.05 || trip.much(s, ...VOID) > 0.5) continue;
       if ((trip.within(s, 'tunnel') && out < 34) || (trip.within(s, 'gallery') && d < 0 && out < 22) || (trip.within(s, 'fall') && d < 0 && out < 40)) continue;
+      if (d > 0 && out < 66 && trip.much(s, 'jungle') > 0.5 && clearing(s) > 0) continue;
       if (this.road.apart(s, d, 5) || this.under(s, d, 6) || (Math.abs(d) < 84 && trip.within(s, 'reef') && trip.dip(s) > DOWN.deep * 0.95)) continue;
       const rail = d > 0 && trip.marks.find((m) => m.kind === 'train' && s > m.from - 60 && s < m.to + 300);
       if (rail && trip.line(rail).away(x, z) < 8) continue;
@@ -701,6 +717,10 @@ export class World {
       const plain = new THREE.Color('#5a5e78');
       group.add(this.strip(from, to, fine, (s) => lay(s).map(([d, y]) => [d, y + 0.012] as const), stuff.baked.veil, { pits, tint: () => plain, flow: (s, d) => [d, s, trip.much(s, 'star'), FLOW.star + Math.max(-ROAD_HALF - left(s), 0) / 24] }));
     }
+    if (trip.much(from, 'ice') + trip.much(to, 'ice') > 0) group.add(this.strip(from, to, fine, (s) => lay(s).map(([d, y]) => [d, y + 0.012] as const), stuff.baked.veil, {
+      pits, tint: (s) => heading(road.at(s).h),
+      flow: (s, d) => [d - left(s) - ROAD_HALF + (1 - this.glacier(s)) * 200, s, trip.much(s, 'ice') * smooth(Math.min(d - left(s), road.edges(s)[1] - d), -1.35, -0.75), FLOW.ice],
+    }));
     const stand = (thing: THREE.Object3D, s: number, d: number, y = 0, turn = 0) => {
       this.place(s, d, y, thing.position);
       const lean = Math.atan((road.y(s + 2) - road.y(s - 2)) / 4);
@@ -738,8 +758,8 @@ export class World {
       const { a, b } = trip.region(s), none = (r: Region) => VOID.some((v) => v === r);
       return none(a) && none(b) ? 1 : smooth(trip.much(s, ...VOID), 0.42, 0.8);
     };
-    const dress = (what: typeof STREETS | typeof OPEN) => {
-      for (const [region, build] of Object.entries(what) as [Region, NonNullable<(typeof STREETS)['torii']>][]) if (trip.much(from, region) + trip.much(to, region) > 0) this.plant(group, build(this, site, stuff.works, stuff.baked, { much: (s) => trip.much(s, region) * (region === 'flowers' ? 1 - smooth(trip.span('tunnel', s, 100), 0.15, 0.6) : 1), rim, left, meet: m, both: !!both }), from, random, region);
+    const dress = (what: typeof STREETS | typeof OPEN | typeof WILD) => {
+      for (const [region, build] of Object.entries(what) as [Region, NonNullable<(typeof STREETS)['torii']>][]) if (trip.much(from, region) + trip.much(to, region) > 0) this.plant(group, build(this, site, stuff.works, stuff.baked, { much: (s) => trip.much(s, region) * (region === 'flowers' ? 1 - smooth(trip.span('tunnel', s, 100), 0.15, 0.6) : 1), rim, left, wall: (s) => this.glacier(s), meet: m, both: !!both }), from, random, region);
     };
     // Banks, finer than the hills they run into
     const banks = [[-1.5, -2, -2.7, -3.6, -4.8, -6.4, -8.4, -10.8, -13.4], [1.25, 1.7, 2.4, 3.4, 4.8, 6.4, 8.4, 10.8, 13.4]];
@@ -823,6 +843,7 @@ export class World {
     }
     dress(STREETS);
     dress(OPEN);
+    dress(WILD);
     const drop = trip.within(from + CHUNK, 'fall') ?? trip.within(from + CHUNK / 2, 'fall') ?? trip.within(from, 'fall');
     if (drop && mine(drop.s)) this.plant(group, fall(drop, this, site, stuff.works), from, random);
     for (const b of road.corners) {
@@ -866,6 +887,7 @@ export class World {
         },
       }));
       if (this.trip.much(p, 'star') + this.trip.much(q, 'star') > 0) group.add(this.strip(p, q, 2, (s) => f.map((k) => [lerp(near(s) - OTHER - 1.2, near(s) + 1.2, k), 0.032 + rise(s)] as const), stuff.baked.veil, { tint: () => new THREE.Color('#5a5e78'), flow: (s, d) => [d - near(s) + near(m.from - PAINT), s, this.trip.much(s, 'star'), FLOW.star - 0.3] }));
+      if (this.trip.much(p, 'ice') + this.trip.much(q, 'ice') > 0) group.add(this.strip(p, q, 2, (s) => f.map((k) => [lerp(near(s) - OTHER - 1.2, near(s) + 1.2, k), 0.032 + rise(s)] as const), stuff.baked.veil, { tint: (s) => heading(road.at(s).h), flow: (s, d) => [200, s, this.trip.much(s, 'ice') * smooth(Math.min(d - near(s) + OTHER, near(s) - d), -1.2, -0.6), FLOW.ice] }));
       line((s) => near(s) - 0.22, 0.09, a, b, rise);
       line((s) => near(s) - OTHER + 0.22, 0.09, a, b, rise);
       // Fine ground either side of it
@@ -1080,6 +1102,7 @@ export class World {
         const s = from + random() * CHUNK;
         const land = this.trip.region(s);
         const { leaves } = FLORA[random() < land.t ? land.b : land.a];
+        if (random() < this.trip.much(s, 'ice') * 1.4) continue;
         const [lo, hi] = road.edges(s);
         const where = random();
         const deep = fbm(s * 0.16 + (where < 0.5 ? 0 : 40), 2, 3);

@@ -696,6 +696,10 @@ export function toppled(where: Region | Hall, long: number, seed: number) {
     kit.add(g, (_x, y) => blend('#b8482e', '#ffb884', noise(y * 1.6 + seed, 3)), new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0, 0.52, 0));
     return kit.merge();
   }
+  if (where === 'ice') {
+    const g = shaped(new THREE.CylinderGeometry(0.55, 0.6, long, 7, Math.round(long * 1.2)).toNonIndexed(), (v) => { const a = Math.atan2(v.x, v.z), k = 0.8 + 0.4 * noise(v.y * 1.1 + seed, a * 1.4); v.x *= k; v.z *= k; }, false);
+    return kit.add(g, (_x, y) => blend('#3fb0ec', '#e8faff', noise(y * 1.8 + seed, 3)), new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0, 0.52, 0)).merge();
+  }
   if (where === 'reef' || where === 'neon' || where === 'star' || where === 'islands') {
     const [body, band] = { reef: ['#eef8fa', '#ff6a5a'], neon: ['#c8cce8', '#ff4ab8'], star: ['#f4ecff', '#8ad8ff'], islands: ['#c99a5e', '#fff4dc'] }[where] as [string, string];
     tube(0.52, long, 0, body, 16);

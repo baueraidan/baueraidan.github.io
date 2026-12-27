@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { air, now } from './air';
-import { clamp, fbm, paint, seeded } from './kit';
+import { CURTAIN } from './aurora';
+import { clamp, fbm, paint, seeded, wind } from './kit';
 
 /** How many slices the mountains are in. */
 const AROUND = 260;
@@ -13,9 +14,10 @@ export function sky() {
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: { high: air.high, mid: air.mid, low: air.low, stars: air.stars, at0: air.suns[0]!.at, at1: air.suns[1]!.at, color0: air.suns[0]!.color, color1: air.suns[1]!.color, look0: air.suns[0]!.look, look1: air.suns[1]!.look },
+      uniforms: { high: air.high, mid: air.mid, low: air.low, aurora: air.aurora, wind, stars: air.stars, at0: air.suns[0]!.at, at1: air.suns[1]!.at, color0: air.suns[0]!.color, color1: air.suns[1]!.color, look0: air.suns[0]!.look, look1: air.suns[1]!.look },
       vertexShader: 'varying vec3 v; void main(){ v=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `uniform vec3 high,mid,low,at0,at1,color0,color1,look0,look1; uniform float stars; varying vec3 v;
+      fragmentShader: `uniform vec3 high,mid,low,at0,at1,color0,color1,look0,look1; uniform float stars, aurora, wind; varying vec3 v;
+${CURTAIN}
         // A glow, and in it the disc of a low sun, or a bigger, paler moon
         vec3 shine(vec3 c, vec3 d, vec3 at, vec3 tint, vec3 look){
           float g = max(dot(d, at), 0.);
@@ -24,7 +26,7 @@ export function sky() {
           return mix(c, vec3(1., .98, .9), smoothstep(.9988, .9991, g) * clamp(look.z, 0., 1.) * step(40., look.x));
         }
         void main(){ float y=normalize(v).y; vec3 c=mix(low,mid,smoothstep(-.02,.2,y)); c=mix(c,high,smoothstep(.12,.62,y));
-        vec3 d=normalize(v); c=shine(shine(c,d,at0,color0,look0),d,at1,color1,look1); gl_FragColor=vec4(c,1.);
+        vec3 d=normalize(v); c=shine(shine(c,d,at0,color0,look0),d,at1,color1,look1); if(aurora>0.) for(int i=0;i<3;i++) c+=curtain(d,float(i))*aurora*(.95-.2*float(i)); gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
         }`,
     }),

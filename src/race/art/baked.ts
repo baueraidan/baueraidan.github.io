@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { air } from './air';
+import { CURTAIN } from './aurora';
 import { LANE, OTHER, PAINT, ROAD_HALF } from '../game';
 import { BEAMS, beams, clamp, grain, Kit, MELT, share, smooth, wind } from './kit';
 
@@ -8,10 +10,10 @@ import { BEAMS, beams, clamp, grain, Kit, MELT, share, smooth, wind } from './ki
 /** Light up to twice as bright as white, kept as its square root so there's enough of it in the dark. */
 const [PACK, UNPACK] = [(v: number) => Math.sqrt(clamp(v * 0.5, 0, 1)), 'color.rgb*color.rgb*2.'];
 const HEAD = 'uniform sampler2D grain; uniform float wind;';
-const uniforms = () => ({ grain: { value: grain() }, wind, ...beams });
+const uniforms = () => ({ grain: { value: grain() }, wind, ...beams, high: air.high, mid: air.mid, low: air.low, aurora: air.aurora, sun: air.sun, sunlight: air.sunlight, skylight: air.skylight });
 
 /** What `kind` of moving or patterned thing a flow is. */
-export const FLOW = { lava: 1, sea: 3, shore: 3.3, star: 4, windows: 5, boards: 6, squares: 7, paper: 8, screen: 9 } as const;
+export const FLOW = { lava: 1, sea: 3, shore: 3.3, star: 4, windows: 5, boards: 6, squares: 7, paper: 8, screen: 9, ice: 10, glacier: 11 } as const;
 
 export function bakeds() {
   const solid = share(new THREE.ShaderMaterial({
@@ -31,13 +33,54 @@ export function bakeds() {
     side: THREE.DoubleSide, uniforms: uniforms(),
     vertexShader: `attribute vec4 color, flow; varying vec3 c, w, n; varying vec4 f; varying float far; void main(){ c=${UNPACK}; f=flow; w=position; n=normal; vec4 p=viewMatrix*vec4(w,1.); far=length(p.xyz); gl_Position=projectionMatrix*p; }`,
     fragmentShader: `${HEAD} varying vec3 c, w, n; varying vec4 f; varying float far; ${BEAMS}
+      uniform vec3 high,mid,low,sun,sunlight,skylight; uniform float aurora;
+      ${CURTAIN}
+      vec3 heavens(vec3 d){ vec3 c=mix(low,mid,smoothstep(-.02,.2,d.y)); c=mix(c,high,smoothstep(.12,.62,d.y)); if(aurora>0.) c+=(curtain(d,0.)+(d.y<.75?curtain(d,1.)*.8*smoothstep(.75,.45,d.y):vec3(0.)))*aurora; return c; }
+      // How near the join between two cells: straight cracks that meet at corners
+      vec2 cell(vec2 i){ return fract(sin(vec2(dot(i,vec2(12.99,78.23)),dot(i,vec2(39.35,11.14))))*43758.5); }
+      float joins(vec2 p){ vec2 i=floor(p), q=fract(p); float a=9., b=9.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 o=vec2(float(x),float(y)); float l=length(o+cell(i+o)-q); if(l<a){ b=a; a=l; } else b=min(b,l); } return b-a; }
       float hash(vec2 p){ return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5); }
       float speck(vec2 p,float k){ vec2 i=floor(p), q=fract(p)-.5; float h=hash(i); vec2 o=(vec2(h,fract(h*57.3))-.5)*.7; return h>k?smoothstep(.17,.0,length(q-o)):0.; }
       float line(float x,float at,float wide){ float e=fwidth(x)*.8; return 1.-smoothstep(wide-e,wide+e,abs(x-at)); }
       void main(){ ${MELT}
         vec2 v=vec2(w.x+w.y*.8, w.z-w.y*1.3); float g=texture2D(grain,v*.085).r, h=texture2D(grain,v*.017).g;
         vec3 k=c*(.72+.4*g+.24*h); bool lit=true; float thick=1.;
-        if(f.w<2.5){
+        if(f.w>10.5){
+          // The glacier's face, wet: the sky in it, and hard bright streaks where it catches the light
+          vec3 e=normalize(w-cameraPosition), nn=normalize(n+vec3(texture2D(grain,w.xz*.03+w.y*.012).r-.5,(h-.5)*.4,texture2D(grain,w.zx*.034+w.y*.014).g-.5)*.42); if(dot(nn,e)>0.) nn=-nn;
+          vec3 d=reflect(e,nn); d.y=abs(d.y)+.03; float fr=pow(1.-clamp(-dot(nn,e),0.,1.),3.), snow=f.z;
+          vec3 deep=c*(.8+.25*g+.2*h); vec3 r=heavens(normalize(d)); float gl=pow(max(dot(normalize(d),normalize(sun+vec3(0.,.15,0.))),0.),26.);
+          float lum=dot(r,vec3(.3,.5,.2)); r=mix(r,vec3(.35,.8,1.)*lum,.55); k=mix(deep*.92+r*(.1+.8*fr)+vec3(.85,.97,1.)*gl*1.2,mix(deep,vec3(.62,.8,1.)*(.4+.6*dot(deep,vec3(.33))),.55)*1.2,snow); lit=false;
+        } else if(f.w>9.5){
+          // Polished ice: dark and clear with cracks and trapped air down in it, and over that everything there is to see, upside down
+          vec3 e=normalize(w-cameraPosition); vec2 right=vec2(c.x-1.,1.-c.y), on1=vec2(-right.y,right.x)*-1.;
+          float a1=texture2D(grain,w.xz*.031).g, a2=texture2D(grain,w.xz*.0085+.3).b, a3=texture2D(grain,w.xz*.12).r;
+          float close=1.-smoothstep(35.,110.,far);
+          vec3 body=mix(vec3(.008,.085,.26),vec3(.05,.36,.6),smoothstep(.3,.75,a2*.6+a1*.4)); body=mix(body,vec3(.3,.78,.92),smoothstep(.6,.86,a1)*.45);
+          // Cracks: thin and white, paler all about them
+          vec2 q=w.xz*.105+(vec2(a3,texture2D(grain,w.zx*.12+.5).r)-.5)*.03+(vec2(a1,a2)-.5)*.22; float c1=1., some=smoothstep(.42,.62,texture2D(grain,w.xz*.013+.7).r), wd=.0006*far;
+          if(close>0.) c1=joins(q);
+          body+=vec3(.25,.6,.75)*smoothstep(.13,.0,c1)*.3*close*(.35+.65*some); body=mix(body,vec3(.82,.97,1.),smoothstep(.016+wd,.0,c1)*close*(.12+.45*some));
+          body+=vec3(.5,.8,.9)*(speck(w.xz*1.7,.72)+speck(w.xz*3.7+3.,.76)*.7)*.3*(1.-smoothstep(12.,45.,far));
+          body*=.55+.5*dot(skylight+sunlight*.45,vec3(.333));
+          // What's in it: the sky, and the glacier where that's in the way of it
+          vec3 nn=normalize(vec3((a1-.5)*.07+(a3-.5)*.012,1.,(a2-.5)*.05)); vec3 d=reflect(e,nn); d.y=abs(d.y)+.01;
+          float fr=pow(1.-clamp(-e.y,0.,1.),2.2); vec3 r=heavens(d);
+          float dl=dot(d.xz,right), hit=(-17.-f.x)/min(dl,-.001), up=d.y*hit; float ice=(1.-smoothstep(17.,25.,up+7.*(texture2D(grain,vec2((f.y+dot(d.xz,on1)*hit)*.011,.4)).g-.5)))*step(dl,-.001);
+          float rib=texture2D(grain,vec2((f.y+dot(d.xz,on1)*hit)*.03,.2)).r; r=mix(r,mix(vec3(.03,.24,.62),vec3(.4,.85,1.),smoothstep(.3,.8,rib)*.7+up*.012),ice*.9);
+          float streak=texture2D(grain,vec2(dot(w.xz,right)*.21,dot(w.xz,on1)*.006)).r;
+          k=mix(body,r,clamp(.16+.8*fr,0.,.8))*(.9+.22*streak); k=mix(k,vec3(.75,.95,1.),smoothstep(.02+wd,.0,c1)*close*(.06+.24*some));
+          // The glint of the light ahead, drawn out along it
+          k+=vec3(.7,1.,.95)*pow(max(d.y>0.?1.-abs(dot(d.xz,right))*2.2:0.,0.),5.)*smoothstep(.5,.75,streak)*.17;
+          if(lampAt.w>0.){
+            // The car's own, and its lamps'
+            vec2 v0=w.xz-lampAt.xz; float low=smoothstep(2.6,.3,lampAt.y-w.y-.8), al=dot(v0,lampTo), as=dot(v0,vec2(-lampTo.y,lampTo.x)), x=abs(as);
+            float body1=smoothstep(1.12,.9,x)*smoothstep(-6.9,-6.2,al)*smoothstep(-1.,-3.,al)*low, tail=exp(-pow((al+5.05)/.28,2.))*smoothstep(1.05,.8,x)*low;
+            k=mix(k,vec3(.01,.07,.1)+vec3(.02,.2,.22)*smoothstep(-5.6,-6.4,al),body1*.72); k+=vec3(1.,.06,.05)*(tail*.72+exp(-pow((al+6.2)/2.2,2.)-x*x*.7)*.12*low);
+            for(int i=0;i<2;i++){ float o=as-(i==0?-.72:.72); k+=vec3(1.,.82,.5)*exp(-o*o*3.5)*smoothstep(.5,3.,al)*smoothstep(26.,4.,al)*(.35+.5*streak)*.55; }
+          }
+          thick=smoothstep(.0,1.,f.z*1.5+(a1-.5)*1.1*(1.-smoothstep(.75,1.,f.z))+(a3-.5)*.3*(1.-smoothstep(.75,1.,f.z))-.25*(1.-f.z))*smoothstep(0.,.08,f.z); lit=false;
+        } else if(f.w<2.5){
           // Rock where there's none, and as it comes in: a glow under the crust, then all alight. It runs down the walls and on along the floor.
           float down=f.w-1.;
           vec2 p=vec2(f.x*.05,f.y*.03), q=vec2(f.x*.019,f.y*.012); vec2 off=(texture2D(grain,q*1.7).rg-.5)*.28;
@@ -92,7 +135,7 @@ export function bakeds() {
           vec2 q=fract(f.xy)-.5, i=floor(f.xy); float r=hash(i), a=atan(q.y,q.x)+r*6., d=length(q); vec3 b=r<.25?vec3(.03,.1,.13):r<.5?vec3(.3,.03,.02):r<.75?vec3(.03,.06,.23):vec3(.04,.17,.08);
           float leaf=smoothstep(.0,.05,.17+.09*cos(a*8.)-d); vec3 bloom=mix(vec3(1.,.66,.7),vec3(1.,.86,.55),hash(i+4.)); b=mix(b,bloom,leaf*.85); b=mix(b,vec3(.85,.45,.1),smoothstep(.02,.0,abs(d-.36)-.012)+smoothstep(.06,.04,d)); b=mix(b,vec3(.32,.03,.015),smoothstep(.44,.45,max(abs(q.x),abs(q.y))));
           k=b*c*(.8+.4*g);
-        } else if(f.w>8.5){
+        } else if(f.w>8.5&&f.w<9.5){
           // Billboards: across and up from the middle, which picture, and all of them moving a little
           float art=floor(f.z), id=fract(f.z), t=wind*.6+id*20.; vec2 q=f.xy; vec3 b; float e=max(fwidth(q.x),fwidth(q.y))+.004;
           if(art<.5){
@@ -143,11 +186,25 @@ export function bakeds() {
       #include <colorspace_fragment>
       }`,
   }), { userData: { order: 2 } }));
-  /** Whatever swims, each in its own colour. `swim` is how it goes: how far round its circle it is to begin with, how fast, how wide a circle, how hard it beats its tail. */
+  /** Whatever swims, flies or waddles, each in its own colour. `swim` is how it goes: how far round its circle it is to begin with, how fast, how wide a circle, how hard it beats its tail. */
   const fish = share(Object.assign(new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: uniforms(),
     vertexShader: `attribute vec4 color; attribute vec3 body; uniform float wind; varying vec3 c; varying float far;
       void main(){ vec4 m=instanceMatrix[3]; vec3 q=position; float big=length(instanceMatrix[0].xyz), t=wind*(5.5/(.6+big*.9))+m.x*1.7+m.z*.9;
+        if(body.z>1.5){
+          // Birds: ones that go round and round, beating their wings now and then, and ones that stand about
+          vec3 nn=normal, n; vec4 p; float id=m.x*.37+m.z*.23;
+          if(body.z<2.5){
+            float a=wind*.8+atan(instanceMatrix[0].z,instanceMatrix[0].x), beat=sin(wind*13.+id*5.)*smoothstep(-.5,.4,sin(wind*1.3+id*3.));
+            q.y+=abs(q.x)*(.2+.62*beat)-q.x*.3; mat3 way=mat3(-cos(a),0.,-sin(a),0.,1.,0.,sin(a),0.,-cos(a));
+            p=vec4(m.xyz+way*q*big+vec3(cos(a),0.,sin(a))*body.y+vec3(0.,sin(wind*.7+id)*.6,0.),1.); n=way*nn;
+          } else {
+            float rock=.13*sin(wind*5.+id)*smoothstep(0.,.5,sin(wind*.6+id*2.)), look=.8*sin(wind*.8+id*3.)*smoothstep(.85,1.05,q.y);
+            q.xz=mat2(cos(look),-sin(look),sin(look),cos(look))*q.xz; q.xy=mat2(cos(rock),sin(rock),-sin(rock),cos(rock))*q.xy; q.y+=.3*abs(sin(wind*8.+id))*smoothstep(.9,1.,sin(wind*.7+id*4.));
+            p=instanceMatrix*vec4(q,1.); n=normalize(mat3(instanceMatrix)*nn);
+          }
+          vec4 v=viewMatrix*p; far=length(v.xyz); c=color.rgb*color.rgb*2.*instanceColor*mix(vec3(.5,.55,.68),vec3(1.12),n.y*.5+.5); gl_Position=projectionMatrix*v; return;
+        }
         // From nose to tail, more and more: fish from side to side, whales up and down
         float wave=sin(t-body.x*2.6)*body.x*body.x*body.y; q.x+=wave*step(body.z,.5); q.y+=wave*step(.5,body.z);
         vec3 ahead=-instanceMatrix[2].xyz/big;

@@ -3,8 +3,8 @@ import { ROAD_HALF, SEEN, seeded, type Road } from './game';
 /** Where a run goes: which country it passes through, in what light, and what stands along the way. It all follows
  * from the road and its number, so the thread that draws and the one that lays the land agree. It changes nothing
  * about how the road drives: whatever is built goes where the road is clear anyway. */
-export type Region = 'maple' | 'bamboo' | 'village' | 'snow' | 'cherry' | 'bigsur' | 'clouds' | 'torii' | 'flowers' | 'palm' | 'desert' | 'festival' | 'neon' | 'star' | 'islands';
-export type Light = 'day' | 'golden' | 'dusk' | 'night' | 'dawn' | 'bamboo' | 'snow' | 'cherry' | 'bigsur' | 'clouds' | 'torii' | 'flowers' | 'palm' | 'desert' | 'festival' | 'neon' | 'star' | 'islands' | Hall;
+export type Region = 'maple' | 'bamboo' | 'village' | 'snow' | 'cherry' | 'bigsur' | 'clouds' | 'torii' | 'flowers' | 'palm' | 'desert' | 'festival' | 'neon' | 'star' | 'islands' | 'ice' | 'jungle';
+export type Light = 'day' | 'golden' | 'dusk' | 'night' | 'dawn' | 'bamboo' | 'snow' | 'cherry' | 'bigsur' | 'clouds' | 'torii' | 'flowers' | 'palm' | 'desert' | 'festival' | 'neon' | 'star' | 'islands' | 'ice' | 'jungle' | Hall;
 /** Great indoor places, driven right through. */
 export type Hall = 'lava' | 'temple' | 'reef';
 export const HALLS = ['lava', 'temple', 'reef'] as const;
@@ -27,10 +27,11 @@ const HOURS: Place[][] = [
   [
     { region: 'maple', light: 'day', odds: [1, 0.3] }, { region: 'bamboo', light: 'bamboo', odds: [1, 0.5] }, { region: 'cherry', light: 'cherry', odds: [1, 0.5] }, { region: 'snow', light: 'snow', odds: [1, 0.6] },
     { region: 'torii', light: 'torii', odds: [0, 1.2], from: 2600 }, { region: 'flowers', light: 'flowers', odds: [0, 1.2], from: 2600 }, { region: 'palm', light: 'palm', odds: [0, 1.3], from: 3600 },
+    { region: 'jungle', light: 'jungle', odds: [1.2, 1.2], from: 2700 },
   ],
   [{ region: 'maple', light: 'golden', odds: [1, 0.35] }, { region: 'bigsur', light: 'bigsur', odds: [1, 0.7] }, { region: 'desert', light: 'desert', odds: [0, 1.5], from: 5000 }],
   [{ region: 'maple', light: 'dusk', odds: [1, 0.35] }, { region: 'village', light: 'dusk', odds: [1, 0.7] }, { region: 'festival', light: 'festival', odds: [0, 1.5], from: 5000 }],
-  [{ region: 'maple', light: 'night', odds: [1, 0.35] }, { region: 'neon', light: 'neon', odds: [0, 1.4], from: 7000 }, { region: 'star', light: 'star', odds: [0, 1.4], from: 11000 }],
+  [{ region: 'maple', light: 'night', odds: [1, 0.35] }, { region: 'ice', light: 'ice', odds: [0.5, 1.4], from: 8000 }, { region: 'neon', light: 'neon', odds: [0, 1.4], from: 7000 }, { region: 'star', light: 'star', odds: [0, 1.4], from: 11000 }],
   [{ region: 'clouds', light: 'clouds', odds: [1, 0.8] }, { region: 'maple', light: 'dawn', odds: [0.8, 0.3] }, { region: 'islands', light: 'islands', odds: [0, 1.7], from: 14000 }],
 ];
 const EASE = 7000;
@@ -41,13 +42,13 @@ const APART = 2600;
 const [NOON, NIGHT] = [0, 3];
 /** Metres over which the land changes, and the light. */
 const [LAND, AIR] = [260, 420];
-const SEA = new Set<Region>(['cherry', 'bigsur', 'clouds', 'palm', 'star', 'islands']);
+const SEA = new Set<Region>(['cherry', 'bigsur', 'clouds', 'palm', 'star', 'islands', 'ice']);
 /** Where there's a sea of cloud below. */
 export const ALOFT = ['clouds', 'star', 'islands'] as const;
 /** Where there's no wall by the road, nor a hill over it. */
-export const BARE = ['village', 'festival', 'torii', 'flowers', 'palm', 'desert', 'star', 'neon', 'islands'] as const;
+export const BARE = ['village', 'festival', 'torii', 'flowers', 'palm', 'desert', 'star', 'neon', 'islands', 'ice', 'jungle'] as const;
 /** Down to the beach, or up among the stars: how far, and how much of the usual ups and downs is left. */
-const LIFT: Partial<Record<Region, readonly [up: number, rolls: number]>> = { palm: [-15.2, 0.3], star: [17, 0.7], islands: [9, 0.9], neon: [3, 0.6], desert: [0, 0.7] };
+const LIFT: Partial<Record<Region, readonly [up: number, rolls: number]>> = { palm: [-15.2, 0.3], star: [17, 0.7], islands: [9, 0.9], neon: [3, 0.6], desert: [0, 0.7], ice: [-14.2, 0.25], jungle: [0, 0.7] };
 const CLIMB = 560;
 const WHERE: Record<Kind, Region[]> = {
   tunnel: ['maple', 'bamboo', 'snow', 'desert', 'flowers'], bridge: ['maple', 'bamboo', 'snow', 'cherry', 'bigsur'], gallery: ['maple', 'snow', 'cherry', 'bigsur', 'clouds'],
