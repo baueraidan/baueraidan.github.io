@@ -10,7 +10,7 @@ const screens = {
   Roboto: ['rentingway'],
   'Varela Round': ['facefuse', 'word-surge', 'hexel'],
 };
-/** Its license reserves the name for the original files. */
+/** D-DIN's license reserves the name for the original files. */
 const whole = /^D-DIN/;
 
 /** After a build, cuts each font down to the characters and weights the site uses. */
@@ -18,7 +18,7 @@ export const trimFonts = () => ({
   name: 'trim-fonts',
   hooks: {
     'astro:build:done': async ({ dir, logger }) => {
-      const page = ['index.html', '404.html']
+      const page = ['index.html', '404.html', 'app/privacy/index.html', 'app/support/index.html']
         .map((name) => readFileSync(new URL(name, dir), 'utf8').replaceAll(/<(script|style)\b[^]*?<\/\1>|<[^>]*>/g, ''))
         .join('');
       const folder = new URL('assets/fonts/', dir);

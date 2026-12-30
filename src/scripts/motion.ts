@@ -72,17 +72,6 @@ addEventListener('scroll', queue, { passive: true });
 addEventListener('resize', queue);
 update();
 
-// The heart beats, once, when it's first seen.
-const heart = document.querySelector('[data-heart]')!;
-new IntersectionObserver(
-  ([entry], observer) => {
-    if (!entry!.isIntersecting) return;
-    heart.toggleAttribute('data-beat', true);
-    observer.disconnect();
-  },
-  { threshold: 1 },
-).observe(heart);
-
 // The waves sway a little as the page is scrolled, then settle, like something
 // floating. One loosely damped spring moves them all; neighbours lean opposite ways.
 const waves = [...document.querySelectorAll<SVGPathElement>('[data-wave]')];

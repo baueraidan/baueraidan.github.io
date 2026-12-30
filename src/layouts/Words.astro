@@ -1,0 +1,41 @@
+---
+import Base from './Base.astro';
+import Footer from '../components/Footer.astro';
+import Wordmark from '../components/Wordmark.astro';
+
+/** A plain page of words: a title, a line under it, then headings and paragraphs. */
+interface Props {
+  title: string;
+  about: string;
+}
+const { title, about } = Astro.props;
+---
+
+<Base name={`Driftway ${title}`} about={about}>
+  <header><div class="bar"><Wordmark /></div></header>
+  <main class="grid">
+    <article>
+      <h1>{title}</h1>
+      <p class="subtitle">Driftway</p>
+      <slot />
+    </article>
+  </main>
+  <Footer />
+</Base>
+
+<style>
+  :global(html) { background: var(--ground); }
+  header { height: var(--header); display: grid; align-items: center; --mark: var(--ink); }
+  /* As on the home page */
+  .bar { display: flex; width: min(100%, 1120px + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
+  article { grid-column: 2 / -1; max-width: 36rem; padding-block: 56px 72px; }
+  h1 { font-size: clamp(2.25rem, 5vw, 3rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 650; }
+  .subtitle { margin-top: 10px; color: var(--ink-3); font-size: 1.125rem; }
+  article :global(h2) { margin-top: 40px; font-size: 1.25rem; line-height: 1.4; letter-spacing: -0.01em; font-weight: 650; }
+  article :global(h2 + p) { margin-top: 6px; }
+  article :global(p:not(.subtitle)) { text-wrap: pretty; }
+  article :global(p + p:not(.subtitle)) { margin-top: 18px; }
+  article :global(p a) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--ink) 35%, transparent); transition: text-decoration-color 200ms; }
+  article :global(p a:hover) { text-decoration-color: currentColor; }
+  @media (max-width: 1023px) { article { grid-column: auto; padding-block: 32px 48px; } }
+</style>
