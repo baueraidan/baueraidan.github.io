@@ -21,7 +21,7 @@ if (process.argv.includes('--ready')) {
   execFileSync('npm', ['run', 'build'], { cwd: racer, stdio: 'inherit' });
   const from = `${racer}dist/`;
   // All that's linked to, here, in the app and in what's been shared
-  for (const file of ['driftway/index.html', 'driftway.jpg', 'driftway.mp4', 'one-more-run/index.html', 'race/index.html', 'app/packs.json']) {
+  for (const file of ['driftway/index.html', 'driftway.jpg', 'driftway-places.mp4', 'one-more-run/index.html', 'race/index.html', 'app/packs.json']) {
     if (!existsSync(from + file)) stop(`Driftway was built without ${file}`);
   }
   const files = readdirSync(from, { recursive: true }).filter((file) => statSync(from + file).isFile());
