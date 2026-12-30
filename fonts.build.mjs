@@ -18,7 +18,7 @@ export const trimFonts = () => ({
   name: 'trim-fonts',
   hooks: {
     'astro:build:done': async ({ dir, logger }) => {
-      const page = ['index.html', '404.html', 'app/privacy/index.html', 'app/support/index.html']
+      const page = ['index.html', '404.html', 'driftway/privacy/index.html', 'driftway/support/index.html']
         .map((name) => readFileSync(new URL(name, dir), 'utf8').replaceAll(/<(script|style)\b[^]*?<\/\1>|<[^>]*>/g, ''))
         .join('');
       const folder = new URL('assets/fonts/', dir);

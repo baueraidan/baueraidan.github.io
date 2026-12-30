@@ -18,4 +18,4 @@ To put a change to it online, commit it there and deploy here.
 | Projects' screens / their size | `src/screens/` / `src/components/Phone.astro` |
 | Fonts, and which screens use them | `astro.config.mjs` / `fonts.build.mjs` |
 | Title, description, search and sharing tags | `src/layouts/Base.astro` |
-| Driftway's privacy and support pages, and the address on them | `src/pages/app/`, `src/data/contact.ts` |
+| Driftway's privacy and support pages, and the address on them | `src/pages/driftway/`, `src/data/contact.ts` |

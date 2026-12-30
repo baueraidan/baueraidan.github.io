@@ -4,6 +4,8 @@ import { trimFonts } from './fonts.build.mjs';
 export default defineConfig({
   site: 'https://aidanbauer.me',
   devToolbar: { enabled: false },
+  // Where the app and the App Store listing had them first
+  redirects: { '/app/privacy': '/driftway/privacy/', '/app/support': '/driftway/support/' },
   // Not _astro: GitHub Pages can skip folders that start with an underscore.
   build: { assets: 'assets', inlineStylesheets: 'always' },
   integrations: [trimFonts()],

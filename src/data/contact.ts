@@ -1,2 +1,2 @@
-/** Where people write about the game. Till there's an address, the pages say where it'll go. */
-export const email = '';
+/** Where people write about the game. */
+export const email = 'aidanbauer000@gmail.com';
